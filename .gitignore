@@ -1,0 +1,61 @@
+# Logs
+*.log
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+/auth.json
+
+# PHP tooling / caches
+.phpactor.json
+.phpunit.result.cache
+/.phpunit.cache
+
+# Editors / IDEs
+/.fleet
+/.idea
+/.vscode
+/.zed
+
+# Laravel / Nova
+/.nova
+
+# Dependencies
+/node_modules
+/vendor
+
+# Vite build artifacts
+/public/build
+/public/hot
+/public/storage
+
+# Laravel runtime
+/storage/*.key
+/storage/framework/
+/storage/logs/
+/bootstrap/cache/
+/storage/pail
+
+# --- SumoLocker: user financial data on disk (DO NOT COMMIT) ---
+/storage/app/journals/
+/storage/app/tmp/
+/storage/app/locks/
+/storage/app/backups/
+/storage/app/exports/
+
+# SQLite / local databases (metadata only; back up separately, don't commit)
+*.sqlite
+*.sqlite3
+/database/*.sqlite
+/database/*.sqlite3
+/database/database.sqlite
+/database/database.sqlite-*
+
+# Homestead
+Homestead.json
+Homestead.yaml
