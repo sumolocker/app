@@ -13,7 +13,6 @@ class JournalFile extends Model
     protected $fillable = [
         'user_id',
         'name',
-        'encrypted_path',
         'content_hash',
         'last_validated_at',
         'last_validation_exit_code',

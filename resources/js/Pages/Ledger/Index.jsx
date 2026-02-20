@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 
 export default function Index({ journalFiles }) {
     const [confirmDelete, setConfirmDelete] = useState(null);
+    const [editing, setEditing] = useState(null);
+    const [editName, setEditName] = useState('');
+    const [editError, setEditError] = useState(null);
+    const [editSaving, setEditSaving] = useState(false);
+    const editRef = useRef(null);
 
     const { data, setData, post, processing, errors, reset } = useForm({ name: '' });
 
@@ -17,6 +22,68 @@ export default function Index({ journalFiles }) {
             onSuccess: () => setConfirmDelete(null),
         });
     }
+
+    function startRename(jf) {
+        setEditing(jf.id);
+        setEditName(jf.name);
+        setEditError(null);
+        setConfirmDelete(null);
+    }
+
+    function cancelRename() {
+        setEditing(null);
+        setEditName('');
+        setEditError(null);
+    }
+
+    async function submitRename(id) {
+        const trimmed = editName.trim();
+        if (!trimmed) return;
+
+        setEditSaving(true);
+        setEditError(null);
+
+        try {
+            const res = await fetch(route('journals.rename', id), {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
+                    Accept: 'application/json',
+                },
+                body: JSON.stringify({ name: trimmed }),
+            });
+
+            const json = await res.json();
+
+            if (res.ok && json.ok) {
+                cancelRename();
+                router.reload({ only: ['journalFiles'] });
+            } else {
+                setEditError(json.errors?.name?.[0] ?? json.message ?? 'Rename failed.');
+            }
+        } catch (e) {
+            setEditError(e.message);
+        } finally {
+            setEditSaving(false);
+        }
+    }
+
+    function handleRenameKeyDown(e, id) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            submitRename(id);
+        } else if (e.key === 'Escape') {
+            cancelRename();
+        }
+    }
+
+    useEffect(() => {
+        if (editing && editRef.current) {
+            editRef.current.focus();
+            editRef.current.select();
+        }
+    }, [editing]);
 
     return (
         <AuthenticatedLayout
@@ -60,42 +127,85 @@ export default function Index({ journalFiles }) {
                     ) : (
                         <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
                             {journalFiles.map((jf) => (
-                                <li key={jf.id} className="flex items-center justify-between px-4 py-3">
-                                    <Link
-                                        href={route('journals.show', jf.id)}
-                                        className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400"
-                                    >
-                                        {jf.name}
-                                    </Link>
-
-                                    <div className="flex items-center gap-3">
-                                        <StatusDot exitCode={jf.last_validation_exit_code} />
-
-                                        {confirmDelete === jf.id ? (
-                                            <span className="flex items-center gap-2 text-sm">
-                                                <span className="text-gray-500">Delete?</span>
+                                <li key={jf.id} className="px-4 py-3">
+                                    <div className="flex items-center justify-between">
+                                        {editing === jf.id ? (
+                                            <div className="flex flex-1 items-center gap-2 pr-4">
+                                                <input
+                                                    ref={editRef}
+                                                    type="text"
+                                                    value={editName}
+                                                    onChange={(e) => setEditName(e.target.value)}
+                                                    onKeyDown={(e) => handleRenameKeyDown(e, jf.id)}
+                                                    disabled={editSaving}
+                                                    className="flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                />
                                                 <button
-                                                    onClick={() => handleDelete(jf.id)}
-                                                    className="font-medium text-red-600 hover:underline"
+                                                    onClick={() => submitRename(jf.id)}
+                                                    disabled={editSaving || !editName.trim()}
+                                                    className="text-sm font-medium text-indigo-600 hover:underline disabled:opacity-50"
                                                 >
-                                                    Yes
+                                                    {editSaving ? 'Saving…' : 'Save'}
                                                 </button>
                                                 <button
-                                                    onClick={() => setConfirmDelete(null)}
-                                                    className="font-medium text-gray-500 hover:underline"
+                                                    onClick={cancelRename}
+                                                    disabled={editSaving}
+                                                    className="text-sm text-gray-500 hover:underline"
                                                 >
-                                                    No
+                                                    Cancel
                                                 </button>
-                                            </span>
+                                            </div>
                                         ) : (
-                                            <button
-                                                onClick={() => setConfirmDelete(jf.id)}
-                                                className="text-sm text-gray-400 hover:text-red-500"
+                                            <Link
+                                                href={route('journals.show', jf.id)}
+                                                className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                                             >
-                                                Delete
-                                            </button>
+                                                {jf.name}
+                                            </Link>
                                         )}
+
+                                        <div className="flex items-center gap-3">
+                                            <StatusDot exitCode={jf.last_validation_exit_code} />
+
+                                            {editing !== jf.id && confirmDelete !== jf.id && (
+                                                <button
+                                                    onClick={() => startRename(jf)}
+                                                    className="text-sm text-gray-400 hover:text-indigo-500"
+                                                >
+                                                    Rename
+                                                </button>
+                                            )}
+
+                                            {confirmDelete === jf.id ? (
+                                                <span className="flex items-center gap-2 text-sm">
+                                                    <span className="text-gray-500">Delete?</span>
+                                                    <button
+                                                        onClick={() => handleDelete(jf.id)}
+                                                        className="font-medium text-red-600 hover:underline"
+                                                    >
+                                                        Yes
+                                                    </button>
+                                                    <button
+                                                        onClick={() => setConfirmDelete(null)}
+                                                        className="font-medium text-gray-500 hover:underline"
+                                                    >
+                                                        No
+                                                    </button>
+                                                </span>
+                                            ) : editing !== jf.id && (
+                                                <button
+                                                    onClick={() => setConfirmDelete(jf.id)}
+                                                    className="text-sm text-gray-400 hover:text-red-500"
+                                                >
+                                                    Delete
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
+
+                                    {editing === jf.id && editError && (
+                                        <p className="mt-1 text-xs text-red-600">{editError}</p>
+                                    )}
                                 </li>
                             ))}
                         </ul>

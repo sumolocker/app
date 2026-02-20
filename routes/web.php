@@ -12,6 +12,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::resource('journals', JournalController::class)
         ->only(['index', 'store', 'show', 'update', 'destroy']);
 
+    Route::patch('journals/{journal}/name', [JournalController::class, 'rename'])
+        ->name('journals.rename');
+
+    Route::get('journals/{journal}/balancesheet', [JournalController::class, 'balanceSheet'])
+        ->name('journals.balancesheet');
+
+    Route::get('journals/{journal}/profitloss', [JournalController::class, 'profitLoss'])
+        ->name('journals.profitloss');
+
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');

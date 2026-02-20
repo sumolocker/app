@@ -21,5 +21,21 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Vite::prefetch(concurrency: 3);
+        $this->ensureStorageDirs();
+    }
+
+    private function ensureStorageDirs(): void
+    {
+        $dirs = [
+            storage_path('app/private/journals'),
+            storage_path('app/private/tmp'),
+            storage_path('app/locks'),
+        ];
+
+        foreach ($dirs as $dir) {
+            if (! is_dir($dir)) {
+                mkdir($dir, 0700, recursive: false);
+            }
+        }
     }
 }

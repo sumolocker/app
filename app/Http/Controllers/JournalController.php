@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\JournalFile;
 use App\Services\JournalService;
+use App\Support\JournalDefaults;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -39,36 +42,37 @@ class JournalController extends Controller
         $userId        = Auth::id();
         $encryptedPath = 'journals/' . $userId . '/' . $uuid . '.journal.enc';
 
-        $journal = Auth::user()->journalFiles()->create([
-            'id'             => $uuid,
-            'name'           => $validated['name'],
-            'encrypted_path' => $encryptedPath,
-        ]);
+        $journal = new JournalFile();
+        $journal->id             = $uuid;
+        $journal->user_id        = $userId;
+        $journal->name           = $validated['name'];
+        $journal->encrypted_path = $encryptedPath;
+        $journal->save();
 
-        $this->journals->write($journal, '; ' . $validated['name'] . "\n");
+        $this->journals->write($journal, JournalDefaults::content($validated['name']));
 
         return redirect()->route('journals.show', $journal);
     }
 
     public function show(JournalFile $journal): Response
     {
-        abort_unless((int) Auth::id() === (int) $journal->user_id, 403);
+        $this->authorize('view', $journal);
 
         $plainText     = $this->journals->read($journal);
         $balanceResult = $this->journals->getBalances($journal);
 
         return Inertia::render('Ledger/Show', [
-            'journalFile'    => $journal->only('id', 'name'),
-            'content'        => $plainText,
-            'balances'       => $balanceResult['balances'],
-            'balancesOk'     => $balanceResult['ok'],
-            'balancesStderr' => $balanceResult['stderr'],
+            'journalFile' => $journal->only('id', 'name'),
+            'content'     => $plainText !== '' ? $plainText : JournalDefaults::content($journal->name),
+            'balances'    => $balanceResult['balances'],
+            'ok'          => $balanceResult['ok'],
+            'stderr'      => $balanceResult['stderr'],
         ]);
     }
 
-    public function update(Request $request, JournalFile $journal): \Illuminate\Http\JsonResponse|RedirectResponse
+    public function update(Request $request, JournalFile $journal): JsonResponse|RedirectResponse
     {
-        abort_unless((int) Auth::id() === (int) $journal->user_id, 403);
+        $this->authorize('update', $journal);
 
         $validated = $request->validate([
             'content' => ['required', 'string'],
@@ -86,19 +90,74 @@ class JournalController extends Controller
         $balanceResult = $this->journals->getBalances($journal);
 
         return response()->json([
-            'ok'             => true,
-            'balances'       => $balanceResult['balances'],
-            'balancesOk'     => $balanceResult['ok'],
-            'balancesStderr' => $balanceResult['stderr'],
+            'ok'       => true,
+            'balances' => $balanceResult['balances'],
+            'stderr'   => $balanceResult['stderr'],
         ]);
     }
 
     public function destroy(JournalFile $journal): RedirectResponse
     {
-        abort_unless((int) Auth::id() === (int) $journal->user_id, 403);
+        $this->authorize('delete', $journal);
 
         $this->journals->delete($journal);
 
         return redirect()->route('journals.index');
+    }
+
+    public function balanceSheet(JournalFile $journal): Response
+    {
+        $this->authorize('view', $journal);
+
+        $result = $this->journals->getBalanceSheet($journal);
+
+        return Inertia::render('Ledger/BalanceSheet', [
+            'journalFile'       => $journal->only('id', 'name'),
+            'ok'                => $result['ok'],
+            'sections'          => $result['sections'],
+            'netTotal'          => $result['netTotal'],
+            'netTotalLabel'     => $result['netTotalLabel'],
+            'netTotalValue'     => $result['netTotalValue'],
+            'netTotalCommodity' => $result['netTotalCommodity'],
+            'stderr'            => $result['stderr'],
+        ]);
+    }
+
+    public function profitLoss(JournalFile $journal): Response
+    {
+        $this->authorize('view', $journal);
+
+        $result = $this->journals->getProfitAndLoss($journal);
+
+        return Inertia::render('Ledger/ProfitLoss', [
+            'journalFile'       => $journal->only('id', 'name'),
+            'ok'                => $result['ok'],
+            'sections'          => $result['sections'],
+            'netTotal'          => $result['netTotal'],
+            'netTotalLabel'     => $result['netTotalLabel'],
+            'netTotalValue'     => $result['netTotalValue'],
+            'netTotalCommodity' => $result['netTotalCommodity'],
+            'stderr'            => $result['stderr'],
+        ]);
+    }
+
+    public function rename(Request $request, JournalFile $journal): JsonResponse
+    {
+        $this->authorize('update', $journal);
+
+        $validated = $request->validate([
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('journal_files', 'name')
+                    ->where('user_id', Auth::id())
+                    ->ignore($journal->id),
+            ],
+        ]);
+
+        $journal->update(['name' => $validated['name']]);
+
+        return response()->json(['ok' => true, 'name' => $journal->name]);
     }
 }

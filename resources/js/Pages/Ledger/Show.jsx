@@ -2,18 +2,19 @@ import { useState, useCallback } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import JournalEditor from '@/Components/JournalEditor';
 import BalancePanel from '@/Components/BalancePanel';
+import JournalTabs from '@/Components/JournalTabs';
 
 export default function Show({
     journalFile,
     content: initialContent,
     balances: initialBalances,
-    balancesOk: initialBalancesOk,
-    balancesStderr: initialBalancesStderr,
+    ok: initialOk,
+    stderr: initialStderr,
 }) {
     const [content, setContent]           = useState(initialContent ?? '');
     const [balances, setBalances]         = useState(initialBalances ?? []);
     const [balanceError, setBalanceError] = useState(
-        initialBalancesOk === false ? (initialBalancesStderr || 'Balance fetch failed.') : null,
+        initialOk === false ? (initialStderr || 'Balance fetch failed.') : null,
     );
     const [saving, setSaving]             = useState(false);
     const [error, setError]               = useState(null);
@@ -45,9 +46,7 @@ export default function Show({
             if (json.ok) {
                 setBalances(json.balances ?? []);
                 setBalanceError(
-                    json.balancesOk === false
-                        ? (json.balancesStderr || 'Balance fetch failed.')
-                        : null,
+                    json.stderr ? json.stderr : null,
                 );
                 setSaved(true);
             } else {
@@ -76,17 +75,20 @@ export default function Show({
                     <span className="text-sm font-medium text-gray-100">{journalFile.name}</span>
                 </div>
 
-                <div className="flex items-center gap-3">
-                    {saved && (
-                        <span className="text-xs text-green-400">Saved</span>
-                    )}
-                    <button
-                        onClick={handleSave}
-                        disabled={saving}
-                        className="rounded bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
-                    >
-                        {saving ? 'Saving…' : 'Save'}
-                    </button>
+                <div className="flex items-center gap-4">
+                    <JournalTabs journalId={journalFile.id} active="editor" />
+                    <div className="flex items-center gap-3">
+                        {saved && (
+                            <span className="text-xs text-green-400">Saved</span>
+                        )}
+                        <button
+                            onClick={handleSave}
+                            disabled={saving}
+                            className="rounded bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+                        >
+                            {saving ? 'Saving…' : 'Save'}
+                        </button>
+                    </div>
                 </div>
             </div>
 

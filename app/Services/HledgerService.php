@@ -19,6 +19,7 @@ class HledgerService
     public function validate(string $path): array
     {
         $process = new Process(['hledger', '-f', $path, 'check'], env: self::LOCALE_ENV);
+        $process->setTimeout(30);
         $process->run();
 
         return [
@@ -55,6 +56,7 @@ class HledgerService
     private function parseJsonBalances(string $path): ?array
     {
         $process = new Process(['hledger', '-f', $path, 'balance', '--output-format=json'], env: self::LOCALE_ENV);
+        $process->setTimeout(30);
         $process->run();
 
         if (! $process->isSuccessful()) {
@@ -178,6 +180,297 @@ class HledgerService
             : (string) $mantissa;
     }
 
+    // -------------------------------------------------------------------------
+    //  Compound Balance Reports (Balance Sheet, P&L)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Balance Sheet with Equity (3 sections: Assets, Liabilities, Equity).
+     *
+     * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
+     */
+    public function getBalanceSheet(string $path): array
+    {
+        return $this->parseCompoundReport('balancesheetequity', $path);
+    }
+
+    /**
+     * Income Statement (2 sections: Revenues/Income, Expenses).
+     *
+     * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
+     */
+    public function getProfitAndLoss(string $path): array
+    {
+        return $this->parseCompoundReport('incomestatement', $path, [
+            'Revenues' => 'Income',
+        ]);
+    }
+
+    public function emptyReport(string $stderr = ''): array
+    {
+        return [
+            'ok'                => $stderr === '',
+            'sections'          => [],
+            'netTotal'          => '',
+            'netTotalLabel'     => '',
+            'netTotalValue'     => 0.0,
+            'netTotalCommodity' => '',
+            'stderr'            => $stderr,
+        ];
+    }
+
+    /**
+     * Shared engine for hledger compound balance reports (balancesheetequity, incomestatement).
+     * Tries JSON first, falls back to CSV.
+     *
+     * @param  array<string, string>  $titleMap  Rename section titles for the UI (e.g. "Revenues" -> "Income")
+     */
+    private function parseCompoundReport(string $command, string $path, array $titleMap = []): array
+    {
+        $result = $this->parseCompoundJson($command, $path, $titleMap);
+
+        if ($result !== null) {
+            return $result;
+        }
+
+        return $this->parseCompoundCsv($command, $path, $titleMap);
+    }
+
+    private function parseCompoundJson(string $command, string $path, array $titleMap): ?array
+    {
+        $process = new Process(['hledger', '-f', $path, $command, '-O', 'json'], env: self::LOCALE_ENV);
+        $process->setTimeout(30);
+        $process->run();
+
+        if (! $process->isSuccessful()) {
+            return null;
+        }
+
+        $decoded = json_decode($process->getOutput(), true);
+
+        if (! is_array($decoded) || ! isset($decoded['cbrSubreports']) || ! is_array($decoded['cbrSubreports'])) {
+            return null;
+        }
+
+        $sections = [];
+
+        foreach ($decoded['cbrSubreports'] as $sub) {
+            if (! is_array($sub) || count($sub) < 2) {
+                return null;
+            }
+
+            $rawTitle = is_string($sub[0]) ? $sub[0] : '';
+            $title    = $titleMap[$rawTitle] ?? $rawTitle;
+            $report   = $sub[1] ?? [];
+
+            if (! is_array($report)) {
+                return null;
+            }
+
+            $rows = [];
+            foreach (($report['prRows'] ?? []) as $prRow) {
+                if (! is_array($prRow)) {
+                    continue;
+                }
+
+                $account = is_string($prRow['prrName'] ?? null) ? $prRow['prrName'] : '';
+                $amounts = $prRow['prrTotal'] ?? [];
+                $parsed  = $this->extractAmountDetail(is_array($amounts) ? $amounts : []);
+
+                $rows[] = [
+                    'account'    => $account,
+                    'amount'     => $parsed['amount'],
+                    'amountValue' => $parsed['amountValue'],
+                    'commodity'  => $parsed['commodity'],
+                    'depth'      => substr_count($account, ':'),
+                ];
+            }
+
+            $sectionTotalAmounts = $report['prTotals']['prrTotal'] ?? [];
+            $sectionParsed       = $this->extractAmountDetail(is_array($sectionTotalAmounts) ? $sectionTotalAmounts : []);
+
+            $sections[] = [
+                'title'      => $title,
+                'rows'       => $rows,
+                'total'      => $sectionParsed['amount'],
+                'totalValue' => $sectionParsed['amountValue'],
+                'totalCommodity' => $sectionParsed['commodity'],
+            ];
+        }
+
+        $netAmounts = $decoded['cbrTotals']['prrTotal'] ?? [];
+        $netParsed  = $this->extractAmountDetail(is_array($netAmounts) ? $netAmounts : []);
+        $netLabel   = $this->inferNetLabel($command);
+
+        return [
+            'ok'                => true,
+            'sections'          => $sections,
+            'netTotal'          => $netParsed['amount'],
+            'netTotalLabel'     => $netLabel,
+            'netTotalValue'     => $netParsed['amountValue'],
+            'netTotalCommodity' => $netParsed['commodity'],
+            'stderr'            => '',
+        ];
+    }
+
+    private function parseCompoundCsv(string $command, string $path, array $titleMap): array
+    {
+        $process = new Process(['hledger', '-f', $path, $command, '-O', 'csv'], env: self::LOCALE_ENV);
+        $process->setTimeout(30);
+        $process->run();
+
+        if (! $process->isSuccessful()) {
+            return $this->emptyReport($process->getErrorOutput());
+        }
+
+        $lines    = str_getcsv_lines($process->getOutput());
+        $sections = [];
+        $current  = null;
+        $netTotal = '';
+
+        // CSV format observed: title row, header row, then section names as
+        // rows with empty amounts, account rows with amounts, "Total:" rows,
+        // and a final "Net:" row.
+        $headerSkipped = false;
+
+        foreach ($lines as $fields) {
+            $col0 = trim($fields[0] ?? '');
+            $col1 = trim($fields[1] ?? '');
+
+            if (! $headerSkipped) {
+                // Skip the title row and the "Account","date" header row
+                if ($col0 === 'Account' || str_contains($col0, 'Balance Sheet') || str_contains($col0, 'Income Statement')) {
+                    $headerSkipped = true;
+                    continue;
+                }
+                $headerSkipped = true;
+            }
+
+            if (str_starts_with($col0, 'Net:') || str_starts_with($col0, 'Net')) {
+                $netTotal = $col1 !== '' ? $col1 : $col0;
+                continue;
+            }
+
+            if (str_starts_with($col0, 'Total:')) {
+                if ($current !== null) {
+                    $current['total'] = $col1;
+                    $current['totalValue'] = $this->parseAmountValue($col1);
+                    $current['totalCommodity'] = $this->parseAmountCommodity($col1);
+                }
+                continue;
+            }
+
+            // A row with a name but no amount = section header
+            if ($col1 === '' && $col0 !== '') {
+                if ($current !== null) {
+                    $sections[] = $current;
+                }
+                $title   = $titleMap[$col0] ?? $col0;
+                $current = [
+                    'title' => $title,
+                    'rows'  => [],
+                    'total' => '',
+                    'totalValue' => 0.0,
+                    'totalCommodity' => '',
+                ];
+                continue;
+            }
+
+            // Account row
+            if ($col0 !== '' && $current !== null) {
+                $current['rows'][] = [
+                    'account'     => $col0,
+                    'amount'      => $col1,
+                    'amountValue' => $this->parseAmountValue($col1),
+                    'commodity'   => $this->parseAmountCommodity($col1),
+                    'depth'       => substr_count($col0, ':'),
+                ];
+            }
+        }
+
+        if ($current !== null) {
+            $sections[] = $current;
+        }
+
+        return [
+            'ok'                => true,
+            'sections'          => $sections,
+            'netTotal'          => $netTotal,
+            'netTotalLabel'     => $this->inferNetLabel($command),
+            'netTotalValue'     => $this->parseAmountValue($netTotal),
+            'netTotalCommodity' => $this->parseAmountCommodity($netTotal),
+            'stderr'            => '',
+        ];
+    }
+
+    /**
+     * Extract formatted amount string, numeric value, and commodity from
+     * an array of hledger amount objects. Uses the first amount only.
+     *
+     * @return array{amount: string, amountValue: float, commodity: string}
+     */
+    private function extractAmountDetail(array $amounts): array
+    {
+        $formatted = $this->formatAmountObjects($amounts);
+        $first     = $amounts[0] ?? null;
+
+        if (! is_array($first)) {
+            return ['amount' => $formatted, 'amountValue' => 0.0, 'commodity' => ''];
+        }
+
+        $commodity = is_string($first['acommodity'] ?? null) ? $first['acommodity'] : '';
+        $q         = $first['aquantity'] ?? null;
+        $value     = 0.0;
+
+        if (is_array($q)) {
+            if (isset($q['floatingPoint']) && is_numeric($q['floatingPoint'])) {
+                $value = (float) $q['floatingPoint'];
+            } elseif (is_int($q['decimalMantissa'] ?? null)) {
+                $places = is_int($q['decimalPlaces'] ?? null) ? $q['decimalPlaces'] : 0;
+                $value  = $places > 0 ? $q['decimalMantissa'] / pow(10, $places) : (float) $q['decimalMantissa'];
+            }
+        }
+
+        return ['amount' => $formatted, 'amountValue' => $value, 'commodity' => $commodity];
+    }
+
+    private function inferNetLabel(string $command): string
+    {
+        return match ($command) {
+            'balancesheetequity', 'balancesheet' => 'Net Worth',
+            'incomestatement' => 'Net Income',
+            default => 'Net',
+        };
+    }
+
+    /**
+     * Parse a numeric value from a CSV amount string like "-205993.58 GBP".
+     */
+    private function parseAmountValue(string $amount): float
+    {
+        if (preg_match('/(-?[\d,]+\.?\d*)/', $amount, $m)) {
+            return (float) str_replace(',', '', $m[1]);
+        }
+
+        return 0.0;
+    }
+
+    /**
+     * Extract the commodity code from a CSV amount string like "-205993.58 GBP".
+     */
+    private function parseAmountCommodity(string $amount): string
+    {
+        if (preg_match('/[A-Za-z£€$¥]+/', $amount, $m)) {
+            return $m[0];
+        }
+
+        return '';
+    }
+
+    // -------------------------------------------------------------------------
+    //  Simple balance (existing, unchanged)
+    // -------------------------------------------------------------------------
+
     /**
      * Fallback: parse hledger CSV balance output.
      *
@@ -186,6 +479,7 @@ class HledgerService
     private function parseCsvBalances(string $path): array
     {
         $process = new Process(['hledger', '-f', $path, 'balance', '--output-format=csv'], env: self::LOCALE_ENV);
+        $process->setTimeout(30);
         $process->run();
 
         if (! $process->isSuccessful()) {

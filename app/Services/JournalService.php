@@ -118,10 +118,41 @@ class JournalService
      */
     public function getBalances(JournalFile $journalFile): array
     {
+        return $this->withTempPlaintext($journalFile, function (string $tmpPath) {
+            return $this->hledger->getBalances($tmpPath);
+        }) ?? ['ok' => true, 'balances' => [], 'stderr' => ''];
+    }
+
+    /**
+     * Balance Sheet with Equity (Assets, Liabilities, Equity).
+     */
+    public function getBalanceSheet(JournalFile $journalFile): array
+    {
+        return $this->withTempPlaintext($journalFile, function (string $tmpPath) {
+            return $this->hledger->getBalanceSheet($tmpPath);
+        }) ?? $this->hledger->emptyReport();
+    }
+
+    /**
+     * Income Statement (Income, Expenses).
+     */
+    public function getProfitAndLoss(JournalFile $journalFile): array
+    {
+        return $this->withTempPlaintext($journalFile, function (string $tmpPath) {
+            return $this->hledger->getProfitAndLoss($tmpPath);
+        }) ?? $this->hledger->emptyReport();
+    }
+
+    /**
+     * Decrypt journal to a temp file, run a callback, clean up.
+     * Returns null if the journal is empty (no temp file created).
+     */
+    private function withTempPlaintext(JournalFile $journalFile, callable $callback): ?array
+    {
         $plainText = $this->read($journalFile);
 
         if ($plainText === '') {
-            return ['ok' => true, 'balances' => [], 'stderr' => ''];
+            return null;
         }
 
         $tmpPath = Storage::path('tmp/' . Str::uuid() . '.journal');
@@ -130,7 +161,7 @@ class JournalService
             file_put_contents($tmpPath, $plainText);
             chmod($tmpPath, 0600);
 
-            return $this->hledger->getBalances($tmpPath);
+            return $callback($tmpPath);
         } finally {
             if (file_exists($tmpPath)) {
                 unlink($tmpPath);
