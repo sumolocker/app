@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreAccountRequest;
 use App\Models\JournalFile;
 use App\Services\JournalService;
+use App\Support\AccountSanitiser;
 use App\Support\JournalDefaults;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -187,6 +190,124 @@ class JournalController extends Controller
         return response()->json($result);
     }
 
+    public function renameAccount(Request $request, JournalFile $journal): JsonResponse
+    {
+        $this->authorize('update', $journal);
+
+        $validated = $request->validate([
+            'old'     => ['required', 'string', 'regex:' . AccountSanitiser::FULL_NAME_PATTERN],
+            'newLeaf' => ['required', 'string', 'regex:/^[a-z0-9-]+$/'],
+            'preview' => ['sometimes', 'boolean'],
+        ]);
+
+        $old     = $validated['old'];
+        $newLeaf = $validated['newLeaf'];
+
+        $segments                          = explode(':', $old);
+        $segments[count($segments) - 1]    = $newLeaf;
+        $newFull                           = implode(':', $segments);
+
+        if ($newFull === $old) {
+            return response()->json(['ok' => false, 'stderr' => 'New name is the same as old name.'], 422);
+        }
+
+        if (! preg_match(AccountSanitiser::FULL_NAME_PATTERN, $newFull)) {
+            return response()->json(['ok' => false, 'stderr' => 'Invalid resulting account name.'], 422);
+        }
+
+        if ($request->boolean('preview')) {
+            return response()->json(
+                $this->journals->previewRenameAccount($journal, $old, $newLeaf),
+            );
+        }
+
+        $result = $this->journals->renameAccount($journal, $old, $newLeaf);
+
+        if (! $result['ok']) {
+            return response()->json(['ok' => false, 'stderr' => $result['stderr']], 422);
+        }
+
+        return response()->json($result);
+    }
+
+    public function importStore(Request $request): JsonResponse
+    {
+        $this->authorize('create', JournalFile::class);
+
+        $validated = $request->validate([
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('journal_files', 'name')->where('user_id', Auth::id()),
+            ],
+            'file' => [
+                'required',
+                'file',
+                'max:5120',
+                $this->extensionRule(),
+            ],
+        ]);
+
+        $content = $this->validatedUploadToString($request->file('file'));
+
+        $uuid          = Str::uuid()->toString();
+        $userId        = Auth::id();
+        $encryptedPath = 'journals/' . $userId . '/' . $uuid . '.journal.enc';
+
+        $journal = new JournalFile();
+        $journal->id             = $uuid;
+        $journal->user_id        = $userId;
+        $journal->name           = $validated['name'];
+        $journal->encrypted_path = $encryptedPath;
+        $journal->save();
+
+        $result = $this->journals->write($journal, $content);
+
+        if (! $result['ok']) {
+            $journal->delete();
+
+            return response()->json([
+                'ok'     => false,
+                'stderr' => $result['stderr'],
+            ], 422);
+        }
+
+        return response()->json([
+            'ok'        => true,
+            'journalId' => $journal->id,
+            'redirect'  => route('journals.show', $journal),
+        ]);
+    }
+
+    public function importReplace(Request $request, JournalFile $journal): JsonResponse
+    {
+        $this->authorize('update', $journal);
+
+        $request->validate([
+            'file'    => ['required', 'file', 'max:5120', $this->extensionRule()],
+            'confirm' => ['required', 'string', 'in:REPLACE'],
+        ]);
+
+        $content = $this->validatedUploadToString($request->file('file'));
+        $result  = $this->journals->write($journal, $content);
+
+        if (! $result['ok']) {
+            return response()->json([
+                'ok'     => false,
+                'stderr' => $result['stderr'],
+            ], 422);
+        }
+
+        session()->flash('success', 'Journal replaced successfully.');
+
+        return response()->json([
+            'ok'        => true,
+            'journalId' => $journal->id,
+            'redirect'  => route('journals.show', $journal),
+        ]);
+    }
+
     public function download(JournalFile $journal): HttpResponse
     {
         $this->authorize('view', $journal);
@@ -221,5 +342,41 @@ class JournalController extends Controller
         $journal->update(['name' => $validated['name']]);
 
         return response()->json(['ok' => true, 'name' => $journal->name]);
+    }
+
+    /**
+     * Read uploaded file bytes and reject invalid UTF-8 or include directives.
+     *
+     * @throws HttpResponseException
+     */
+    private function validatedUploadToString(UploadedFile $file): string
+    {
+        $content = $file->get();
+
+        if (! mb_check_encoding($content, 'UTF-8')) {
+            throw new HttpResponseException(response()->json([
+                'ok'     => false,
+                'stderr' => 'File must be UTF-8 text.',
+            ], 422));
+        }
+
+        if (preg_match('/^include\s+/m', $content)) {
+            throw new HttpResponseException(response()->json([
+                'ok'     => false,
+                'stderr' => 'Import failed: "include" directives are not allowed. Remove any include lines and try again.',
+            ], 422));
+        }
+
+        return $content;
+    }
+
+    private function extensionRule(): \Closure
+    {
+        return function ($attribute, $value, $fail) {
+            $ext = strtolower($value->getClientOriginalExtension());
+            if (! in_array($ext, ['journal', 'txt', 'ledger'], true)) {
+                $fail('File must be a .journal, .txt, or .ledger file.');
+            }
+        };
     }
 }

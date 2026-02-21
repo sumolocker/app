@@ -1,3 +1,7 @@
+# Phase 1b — COMPLETED
+
+> Status: **Completed**. See [docs/PHASE_1_SUMMARY.md](../../docs/PHASE_1_SUMMARY.md) for the full summary.
+
 Implement proper Balance Sheet and Profit & Loss views for SumoLocker (hledger v1.50.3). Keep scope tight and preserve our Phase 1 structure + data integrity.
 
 NON-NEGOTIABLE RULES

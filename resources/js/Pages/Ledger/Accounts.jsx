@@ -2,6 +2,7 @@ import { Head } from "@inertiajs/react";
 import { useState } from "react";
 import JournalPageHeader from "@/Components/JournalPageHeader";
 import NewAccountModal from "@/Components/NewAccountModal";
+import RenameAccountModal from "@/Components/RenameAccountModal";
 
 const PREFIX_ORDER = ["assets", "liabilities", "equity", "income", "expenses"];
 const PREFIX_LABELS = {
@@ -41,6 +42,7 @@ function groupByPrefix(accounts) {
 
 export default function Accounts({ journalFile, ok, accounts, stderr }) {
     const [modalOpen, setModalOpen] = useState(false);
+    const [renaming, setRenaming] = useState(null);
 
     const groups = groupByPrefix(accounts ?? []);
 
@@ -60,7 +62,7 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
                         <h1 className="text-lg font-semibold">Accounts</h1>
                         <button
                             onClick={() => setModalOpen(true)}
-                            className="rounded bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-800 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
+                            className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500"
                         >
                             + New Account
                         </button>
@@ -89,9 +91,19 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
                                         <li
                                             key={name}
                                             title={name}
-                                            className="rounded px-2 py-0.5 tabular-nums text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/40"
+                                            className="group flex items-center justify-between rounded px-2 py-0.5 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/40"
                                         >
-                                            {display}
+                                            <span className="tabular-nums tabular-nums">
+                                                {display}
+                                            </span>
+                                            <button
+                                                onClick={() =>
+                                                    setRenaming(name)
+                                                }
+                                                className="ml-2 text-xs text-gray-400 opacity-0 transition-opacity group-hover:opacity-100 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+                                            >
+                                                Rename
+                                            </button>
                                         </li>
                                     );
                                 })}
@@ -105,6 +117,15 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
                 <NewAccountModal
                     journalId={journalFile.id}
                     onClose={() => setModalOpen(false)}
+                />
+            )}
+
+            {renaming && (
+                <RenameAccountModal
+                    journalId={journalFile.id}
+                    old={renaming}
+                    accounts={accounts ?? []}
+                    onClose={() => setRenaming(null)}
                 />
             )}
         </>

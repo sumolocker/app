@@ -19,6 +19,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('journals.accounts');
     Route::post('journals/{journal}/accounts', [JournalController::class, 'storeAccount'])
         ->name('journals.accounts.store');
+    Route::post('journals/{journal}/accounts/rename', [JournalController::class, 'renameAccount'])
+        ->name('journals.accounts.rename');
+
+    Route::post('journals/import', [JournalController::class, 'importStore'])
+        ->name('journals.import');
+
+    Route::post('journals/{journal}/import/replace', [JournalController::class, 'importReplace'])
+        ->name('journals.import.replace');
 
     Route::get('journals/{journal}/download', [JournalController::class, 'download'])
         ->name('journals.download');

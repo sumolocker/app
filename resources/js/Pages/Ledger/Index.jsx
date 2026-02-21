@@ -1,10 +1,15 @@
 import { useState, useRef, useEffect } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import ImportJournalModal from '@/Components/ImportJournalModal';
+import ReplaceJournalModal from '@/Components/ReplaceJournalModal';
+import Dropdown from '@/Components/Dropdown';
 
 export default function Index({ journalFiles }) {
     const [confirmDelete, setConfirmDelete] = useState(null);
     const [editing, setEditing] = useState(null);
+    const [importOpen, setImportOpen] = useState(false);
+    const [replacing, setReplacing] = useState(null);
     const [editName, setEditName] = useState('');
     const [editError, setEditError] = useState(null);
     const [editSaving, setEditSaving] = useState(false);
@@ -114,6 +119,13 @@ export default function Index({ journalFiles }) {
                         >
                             Create
                         </button>
+                        <button
+                            type="button"
+                            onClick={() => setImportOpen(true)}
+                            className="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                        >
+                            Import
+                        </button>
                     </form>
                     {errors.name && (
                         <p className="mb-4 text-sm text-red-400">{errors.name}</p>
@@ -167,23 +179,6 @@ export default function Index({ journalFiles }) {
                                         <div className="flex items-center gap-3">
                                             <StatusDot exitCode={jf.last_validation_exit_code} />
 
-                                            {editing !== jf.id && confirmDelete !== jf.id && (
-                                                <>
-                                                    <a
-                                                        href={route('journals.download', jf.id)}
-                                                        className="text-sm text-gray-400 hover:text-indigo-500"
-                                                    >
-                                                        Download
-                                                    </a>
-                                                    <button
-                                                        onClick={() => startRename(jf)}
-                                                        className="text-sm text-gray-400 hover:text-indigo-500"
-                                                    >
-                                                        Rename
-                                                    </button>
-                                                </>
-                                            )}
-
                                             {confirmDelete === jf.id ? (
                                                 <span className="flex items-center gap-2 text-sm">
                                                     <span className="text-gray-400">Delete?</span>
@@ -201,12 +196,41 @@ export default function Index({ journalFiles }) {
                                                     </button>
                                                 </span>
                                             ) : editing !== jf.id && (
-                                                <button
-                                                    onClick={() => setConfirmDelete(jf.id)}
-                                                    className="text-sm text-gray-400 hover:text-red-500"
-                                                >
-                                                    Delete
-                                                </button>
+                                                <Dropdown>
+                                                    <Dropdown.Trigger>
+                                                        <button className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200">
+                                                            <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 20 20">
+                                                                <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
+                                                            </svg>
+                                                        </button>
+                                                    </Dropdown.Trigger>
+                                                    <Dropdown.Content align="right" width="48">
+                                                        <a
+                                                            href={route('journals.download', jf.id)}
+                                                            className="block w-full px-4 py-2 text-start text-sm leading-5 text-gray-700 transition duration-150 ease-in-out hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+                                                        >
+                                                            Download
+                                                        </a>
+                                                        <button
+                                                            onClick={() => startRename(jf)}
+                                                            className="block w-full px-4 py-2 text-start text-sm leading-5 text-gray-700 transition duration-150 ease-in-out hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+                                                        >
+                                                            Rename
+                                                        </button>
+                                                        <button
+                                                            onClick={() => setReplacing(jf)}
+                                                            className="block w-full px-4 py-2 text-start text-sm leading-5 text-red-600 transition duration-150 ease-in-out hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-700"
+                                                        >
+                                                            Replace
+                                                        </button>
+                                                        <button
+                                                            onClick={() => setConfirmDelete(jf.id)}
+                                                            className="block w-full px-4 py-2 text-start text-sm leading-5 text-red-600 transition duration-150 ease-in-out hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-700"
+                                                        >
+                                                            Delete
+                                                        </button>
+                                                    </Dropdown.Content>
+                                                </Dropdown>
                                             )}
                                         </div>
                                     </div>
@@ -220,6 +244,18 @@ export default function Index({ journalFiles }) {
                     )}
                 </div>
             </div>
+
+            {importOpen && (
+                <ImportJournalModal onClose={() => setImportOpen(false)} />
+            )}
+
+            {replacing && (
+                <ReplaceJournalModal
+                    journalId={replacing.id}
+                    journalName={replacing.name}
+                    onClose={() => setReplacing(null)}
+                />
+            )}
         </AuthenticatedLayout>
     );
 }

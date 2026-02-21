@@ -1,4 +1,6 @@
-# Phase 1: The Raw Ledger Bridge
+# Phase 1: The Raw Ledger Bridge — COMPLETED
+
+> Status: **Completed**. See [docs/PHASE_1_SUMMARY.md](../../docs/PHASE_1_SUMMARY.md) for the full summary.
 
 ## 1. The Core Goal
 

@@ -233,6 +233,207 @@ class JournalService
     }
 
     /**
+     * Rename the leaf segment of an account (and all its children) across the journal.
+     *
+     * Runs the entire read → collision-check → transform → hledger check → commit
+     * inside a single per-journal flock.
+     *
+     * @return array{ok: bool, directivesChanged?: int, postingsChanged?: int, stderr?: string}
+     */
+    public function renameAccount(JournalFile $journalFile, string $old, string $newLeaf): array
+    {
+        $this->assertPathSafe($journalFile->encrypted_path);
+
+        $newName = self::computeRenamedFull($old, $newLeaf);
+
+        return $this->withJournalLock($journalFile, function () use ($journalFile, $old, $newName) {
+            $plainText = $this->read($journalFile);
+
+            if ($plainText === '') {
+                return ['ok' => false, 'stderr' => 'Journal is empty.'];
+            }
+
+            $collision = $this->detectCollision($plainText, $old, $newName);
+            if ($collision !== null) {
+                return ['ok' => false, 'stderr' => "Account '{$collision}' already exists."];
+            }
+
+            $transform = $this->renameAccountLeafSubtree($plainText, $old, $newName);
+
+            if ($transform['directivesChanged'] === 0 && $transform['postingsChanged'] === 0) {
+                return ['ok' => false, 'stderr' => 'No occurrences found for account: ' . $old];
+            }
+
+            $result = $this->commitWrite($journalFile, $transform['text']);
+
+            if (! $result['ok']) {
+                return ['ok' => false, 'stderr' => $result['stderr']];
+            }
+
+            return [
+                'ok'                => true,
+                'directivesChanged' => $transform['directivesChanged'],
+                'postingsChanged'   => $transform['postingsChanged'],
+            ];
+        });
+    }
+
+    /**
+     * Dry-run a rename: return counts of directives/postings that would change.
+     *
+     * @return array{ok: bool, directivesChanged: int, postingsChanged: int, collision?: string}
+     */
+    public function previewRenameAccount(JournalFile $journalFile, string $old, string $newLeaf): array
+    {
+        $plainText = $this->read($journalFile);
+
+        if ($plainText === '') {
+            return ['ok' => true, 'directivesChanged' => 0, 'postingsChanged' => 0];
+        }
+
+        $newName   = self::computeRenamedFull($old, $newLeaf);
+        $collision = $this->detectCollision($plainText, $old, $newName);
+
+        if ($collision !== null) {
+            return ['ok' => false, 'collision' => $collision, 'directivesChanged' => 0, 'postingsChanged' => 0];
+        }
+
+        $transform = $this->renameAccountLeafSubtree($plainText, $old, $newName);
+
+        return [
+            'ok'                => true,
+            'directivesChanged' => $transform['directivesChanged'],
+            'postingsChanged'   => $transform['postingsChanged'],
+        ];
+    }
+
+    /**
+     * Replace the last segment of a full account name with a new leaf.
+     */
+    private static function computeRenamedFull(string $old, string $newLeaf): string
+    {
+        $segments                          = explode(':', $old);
+        $segments[count($segments) - 1]    = $newLeaf;
+
+        return implode(':', $segments);
+    }
+
+    /**
+     * Check whether renaming would collide with an existing account.
+     * Returns the colliding account name, or null if safe.
+     */
+    private function detectCollision(string $plainText, string $old, string $newName): ?string
+    {
+        $tmpPath = Storage::path('tmp/' . Str::uuid() . '.journal');
+
+        try {
+            file_put_contents($tmpPath, $plainText);
+            chmod($tmpPath, 0600);
+            $existing = $this->hledger->getAccounts($tmpPath);
+        } finally {
+            if (file_exists($tmpPath)) {
+                unlink($tmpPath);
+            }
+        }
+
+        if (! $existing['ok']) {
+            return null;
+        }
+
+        $oldColon = $old . ':';
+
+        $oldSet = [];
+        foreach ($existing['accounts'] as $acct) {
+            if ($acct === $old || str_starts_with($acct, $oldColon)) {
+                $oldSet[] = $acct;
+            }
+        }
+
+        $newNames = [];
+        foreach ($oldSet as $acct) {
+            $newNames[] = ($acct === $old)
+                ? $newName
+                : $newName . substr($acct, strlen($old));
+        }
+
+        $unchanged = array_diff($existing['accounts'], $oldSet);
+
+        foreach ($newNames as $nn) {
+            if (in_array($nn, $unchanged, true)) {
+                return $nn;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Pure text transform: rename an account and its subtree in journal text.
+     *
+     * Replaces account names in `account` directives and posting lines only.
+     * Does not touch comments, descriptions, or amount fields.
+     *
+     * @return array{text: string, directivesChanged: int, postingsChanged: int}
+     */
+    private function renameAccountLeafSubtree(string $text, string $old, string $newName): array
+    {
+        $oldColon          = $old . ':';
+        $lines             = explode("\n", $text);
+        $directivesChanged = 0;
+        $postingsChanged   = 0;
+
+        foreach ($lines as &$line) {
+            $trimmed = ltrim($line);
+
+            if ($trimmed === '' || str_starts_with($trimmed, ';') || str_starts_with($trimmed, '#')) {
+                continue;
+            }
+
+            // Account directive: account <name> [; optional comment]
+            if (preg_match('/^(\s*account\s+)(\S+)(.*)$/', $line, $m)) {
+                $replaced = self::applyAccountRename($m[2], $old, $oldColon, $newName);
+                if ($replaced !== null) {
+                    $line = $m[1] . $replaced . $m[3];
+                    $directivesChanged++;
+                }
+                continue;
+            }
+
+            // Posting line: indented, optional status marker, then account name
+            if (preg_match('/^(\s+)([!*]\s*)?([a-z][a-z0-9:-]*)(\s{2,}.*|\s*$)/', $line, $m)) {
+                $replaced = self::applyAccountRename($m[3], $old, $oldColon, $newName);
+                if ($replaced !== null) {
+                    $line = $m[1] . ($m[2] ?? '') . $replaced . $m[4];
+                    $postingsChanged++;
+                }
+            }
+        }
+        unset($line);
+
+        return [
+            'text'              => implode("\n", $lines),
+            'directivesChanged' => $directivesChanged,
+            'postingsChanged'   => $postingsChanged,
+        ];
+    }
+
+    /**
+     * If $account matches $old exactly or is a child of $old, return the renamed version.
+     */
+    private static function applyAccountRename(string $account, string $old, string $oldColon, string $newName): ?string
+    {
+        if ($account === $old) {
+            return $newName;
+        }
+
+        if (str_starts_with($account, $oldColon)) {
+            return $newName . substr($account, strlen($old));
+        }
+
+        return null;
+    }
+
+    /**
      * Insert an `account` directive into the journal if the account doesn't already exist.
      *
      * The entire read → duplicate-check → modify → write sequence runs under a

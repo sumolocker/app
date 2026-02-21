@@ -1,5 +1,5 @@
-import { useState, useCallback } from "react";
-import { Head } from "@inertiajs/react";
+import { useState, useCallback, useEffect } from "react";
+import { Head, usePage } from "@inertiajs/react";
 import JournalEditor from "@/Components/JournalEditor";
 import BalancePanel from "@/Components/BalancePanel";
 import JournalPageHeader from "@/Components/JournalPageHeader";
@@ -11,6 +11,8 @@ export default function Show({
     ok: initialOk,
     stderr: initialStderr,
 }) {
+    const flash = usePage().props.flash;
+    const [flashMsg, setFlashMsg] = useState(flash?.success ?? null);
     const [content, setContent] = useState(initialContent ?? "");
     const [balances, setBalances] = useState(initialBalances ?? []);
     const [balanceError, setBalanceError] = useState(
@@ -19,6 +21,12 @@ export default function Show({
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
     const [saved, setSaved] = useState(false);
+
+    useEffect(() => {
+        if (!flashMsg) return;
+        const timer = setTimeout(() => setFlashMsg(null), 5000);
+        return () => clearTimeout(timer);
+    }, [flashMsg]);
 
     const handleChange = useCallback((value) => {
         setContent(value);
@@ -84,6 +92,13 @@ export default function Show({
                 active="editor"
                 actions={saveActions}
             />
+
+            {flashMsg && (
+                <div className="flex items-center justify-between border-b border-green-300 bg-green-50 px-4 py-2 dark:border-green-800 dark:bg-green-950">
+                    <p className="text-xs font-medium text-green-700 dark:text-green-300">{flashMsg}</p>
+                    <button onClick={() => setFlashMsg(null)} className="text-xs text-green-600 hover:text-green-800 dark:text-green-400 dark:hover:text-green-200">&times;</button>
+                </div>
+            )}
 
             {error && (
                 <div className="border-b border-red-300 bg-red-50 px-4 py-2 dark:border-red-800 dark:bg-red-950">

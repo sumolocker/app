@@ -1,3 +1,7 @@
+# Phase 1c — COMPLETED
+
+> Status: **Completed**. See [docs/PHASE_1_SUMMARY.md](../../docs/PHASE_1_SUMMARY.md) for the full summary.
+
 Implement Phase 1c: Account Creation (prefix-enforced, non-opinionated) for SumoLocker.
 
 Context

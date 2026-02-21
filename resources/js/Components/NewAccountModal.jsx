@@ -93,13 +93,13 @@ export default function NewAccountModal({ journalId, onClose }) {
                     {preview && (
                         <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-900">
                             <span className="text-xs text-gray-400 dark:text-gray-500">Preview: </span>
-                            <span className="font-mono text-xs text-gray-700 dark:text-gray-200">{preview}</span>
+                            <span className="tabular-nums text-xs text-gray-700 dark:text-gray-200">{preview}</span>
                         </div>
                     )}
 
                     {error && (
                         <div className="rounded border border-red-300 bg-red-50 px-3 py-2 dark:border-red-800 dark:bg-red-950">
-                            <pre className="whitespace-pre-wrap font-mono text-xs text-red-600 dark:text-red-300">{error}</pre>
+                            <pre className="whitespace-pre-wrap tabular-nums text-xs text-red-600 dark:text-red-300">{error}</pre>
                         </div>
                     )}
 
@@ -120,7 +120,7 @@ export default function NewAccountModal({ journalId, onClose }) {
                         <button
                             type="submit"
                             disabled={!canSubmit}
-                            className="rounded bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-800 transition-colors hover:bg-gray-300 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-gray-600 dark:text-gray-100 dark:hover:bg-gray-500"
+                            className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                             {submitting ? 'Creating...' : 'Create Account'}
                         </button>
