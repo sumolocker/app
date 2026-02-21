@@ -125,12 +125,64 @@ class JournalService
 
     /**
      * Balance Sheet with Equity (Assets, Liabilities, Equity).
+     *
+     * Runs both balancesheetequity and incomestatement against the same
+     * temp file. If net income is non-zero, a synthetic "Retained Earnings"
+     * row is injected into the Equity section so the balance sheet balances.
      */
     public function getBalanceSheet(JournalFile $journalFile): array
     {
-        return $this->withTempPlaintext($journalFile, function (string $tmpPath) {
-            return $this->hledger->getBalanceSheet($tmpPath);
-        }) ?? $this->hledger->emptyReport();
+        $result = $this->withTempPlaintext($journalFile, function (string $tmpPath) {
+            $bs = $this->hledger->getBalanceSheet($tmpPath);
+
+            if (! $bs['ok']) {
+                return $bs;
+            }
+
+            $pl = $this->hledger->getProfitAndLoss($tmpPath);
+
+            if (! $pl['ok'] || abs($pl['netTotalValue']) < 0.005) {
+                return $bs;
+            }
+
+            return $this->injectRetainedEarnings($bs, $pl);
+        });
+
+        return $result ?? $this->hledger->emptyReport();
+    }
+
+    /**
+     * Append a synthetic "Retained Earnings" row to the Equity section
+     * using the net income from the income statement.
+     */
+    private function injectRetainedEarnings(array $bs, array $pl): array
+    {
+        $netValue     = $pl['netTotalValue'];
+        $commodity    = $pl['netTotalCommodity'];
+        $amountString = number_format($netValue, 2, '.', '') . ($commodity ? ' ' . $commodity : '');
+
+        foreach ($bs['sections'] as &$section) {
+            if ($section['title'] !== 'Equity') {
+                continue;
+            }
+
+            $section['rows'][] = [
+                'account'     => 'equity:retained-earnings',
+                'amount'      => $amountString,
+                'amountValue' => $netValue,
+                'commodity'   => $commodity,
+                'depth'       => 1,
+            ];
+
+            $section['totalValue'] += $netValue;
+            $section['total'] = number_format($section['totalValue'], 2, '.', '')
+                . ($section['totalCommodity'] ? ' ' . $section['totalCommodity'] : '');
+
+            break;
+        }
+        unset($section);
+
+        return $bs;
     }
 
     /**
@@ -141,6 +193,86 @@ class JournalService
         return $this->withTempPlaintext($journalFile, function (string $tmpPath) {
             return $this->hledger->getProfitAndLoss($tmpPath);
         }) ?? $this->hledger->emptyReport();
+    }
+
+    /**
+     * Flat list of all accounts known to hledger (directives + postings).
+     *
+     * @return array{ok: bool, accounts: list<string>, stderr: string}
+     */
+    public function getAccounts(JournalFile $journalFile): array
+    {
+        return $this->withTempPlaintext($journalFile, function (string $tmpPath) {
+            return $this->hledger->getAccounts($tmpPath);
+        }) ?? ['ok' => true, 'accounts' => [], 'stderr' => ''];
+    }
+
+    /**
+     * Insert an `account` directive into the journal if the account doesn't already exist.
+     *
+     * Duplicate detection uses hledger's full account list (directives + postings).
+     * The directive is placed after the header block (commodity/D lines), inside a
+     * `; Accounts` section that is created if missing.
+     *
+     * @return array{ok: bool, account?: string, message?: string, stderr?: string}
+     */
+    public function addAccountDirective(JournalFile $journalFile, string $fullName): array
+    {
+        $existing = $this->getAccounts($journalFile);
+
+        if ($existing['ok'] && in_array($fullName, $existing['accounts'], true)) {
+            return ['ok' => true, 'account' => $fullName, 'message' => 'Already exists'];
+        }
+
+        $plainText = $this->read($journalFile);
+
+        $newLine  = 'account ' . $fullName;
+        $lines    = explode("\n", $plainText);
+        $inserted = false;
+
+        // Find insertion point: after last commodity/D directive, within ; Accounts section.
+        $insertAfter       = -1;
+        $accountsSectionAt = -1;
+        $accountsSectionEnd = -1;
+
+        foreach ($lines as $i => $line) {
+            $trimmed = ltrim($line);
+
+            if (str_starts_with($trimmed, 'commodity ') || str_starts_with($trimmed, 'D ')) {
+                $insertAfter = $i;
+            }
+
+            if ($trimmed === '; Accounts') {
+                $accountsSectionAt = $i;
+            }
+
+            if ($accountsSectionAt >= 0 && $i > $accountsSectionAt) {
+                if (str_starts_with($trimmed, 'account ')) {
+                    $accountsSectionEnd = $i;
+                } elseif ($trimmed !== '' && ! str_starts_with($trimmed, 'account ')) {
+                    break;
+                }
+            }
+        }
+
+        if ($accountsSectionAt >= 0) {
+            $pos = $accountsSectionEnd >= 0 ? $accountsSectionEnd + 1 : $accountsSectionAt + 1;
+            array_splice($lines, $pos, 0, [$newLine]);
+            $inserted = true;
+        }
+
+        if (! $inserted) {
+            $pos = $insertAfter + 1;
+            array_splice($lines, $pos, 0, ['', '; Accounts', $newLine]);
+        }
+
+        $result = $this->write($journalFile, implode("\n", $lines));
+
+        if (! $result['ok']) {
+            return ['ok' => false, 'stderr' => $result['stderr']];
+        }
+
+        return ['ok' => true, 'account' => $fullName];
     }
 
     /**

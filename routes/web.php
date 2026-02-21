@@ -15,6 +15,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::patch('journals/{journal}/name', [JournalController::class, 'rename'])
         ->name('journals.rename');
 
+    Route::get('journals/{journal}/accounts', [JournalController::class, 'accounts'])
+        ->name('journals.accounts');
+    Route::post('journals/{journal}/accounts', [JournalController::class, 'storeAccount'])
+        ->name('journals.accounts.store');
+
     Route::get('journals/{journal}/balancesheet', [JournalController::class, 'balanceSheet'])
         ->name('journals.balancesheet');
 

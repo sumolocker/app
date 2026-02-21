@@ -5,10 +5,6 @@ export default function BalanceSheet({
     journalFile,
     ok,
     sections,
-    netTotal,
-    netTotalLabel,
-    netTotalValue,
-    netTotalCommodity,
     stderr,
 }) {
     const sectionMap = {};
@@ -20,7 +16,11 @@ export default function BalanceSheet({
     const liabilitiesVal = sectionMap['Liabilities']?.totalValue ?? 0;
     const equityVal      = sectionMap['Equity']?.totalValue ?? 0;
     const checkValue     = assetsVal - (liabilitiesVal + equityVal);
-    const checkCommodity = netTotalCommodity || sectionMap['Assets']?.totalCommodity || '';
+    const commodity      = sectionMap['Assets']?.totalCommodity
+                        || sectionMap['Liabilities']?.totalCommodity
+                        || sectionMap['Equity']?.totalCommodity
+                        || '';
+    const netAssets      = assetsVal - liabilitiesVal;
 
     return (
         <>
@@ -48,29 +48,30 @@ export default function BalanceSheet({
 
             <div className="min-h-screen bg-gray-900 text-gray-100">
                 <div className="mx-auto max-w-4xl px-6 py-8">
-                    <h1 className="mb-6 text-lg font-semibold">Balance Sheet</h1>
+                    <div className="mb-8 flex items-baseline justify-between">
+                        <h1 className="text-lg font-semibold">Balance Sheet</h1>
+                        <div className="text-right">
+                            <span className="text-xs uppercase tracking-widest text-gray-400">
+                                Equity (Net Assets)
+                            </span>
+                            <p className="font-mono text-xl font-bold text-gray-50">
+                                {netAssets.toFixed(2)} {commodity}
+                            </p>
+                        </div>
+                    </div>
 
                     {(sections ?? []).map((section) => (
                         <ReportSection key={section.title} section={section} />
                     ))}
 
-                    {netTotal && (
-                        <div className="mt-6 border-t border-gray-600 pt-3">
-                            <div className="flex justify-between text-sm font-semibold">
-                                <span>{netTotalLabel}</span>
-                                <span className="font-mono">{netTotal}</span>
-                            </div>
-                        </div>
-                    )}
-
-                    <div className="mt-3 border-t border-dashed border-gray-700 pt-3">
+                    <div className="mt-6 border-t border-dashed border-gray-700 pt-3">
                         <div className="flex justify-between text-xs text-gray-400">
                             <span>Check: Assets - (Liabilities + Equity)</span>
                             <span className={
                                 'font-mono ' +
                                 (Math.abs(checkValue) < 0.015 ? 'text-green-400' : 'text-yellow-400')
                             }>
-                                {checkValue.toFixed(2)} {checkCommodity}
+                                {checkValue.toFixed(2)} {commodity}
                             </span>
                         </div>
                     </div>
@@ -80,7 +81,16 @@ export default function BalanceSheet({
     );
 }
 
+const SECTION_PREFIX = {
+    Assets: 'assets',
+    Liabilities: 'liabilities',
+    Equity: 'equity',
+};
+
 function ReportSection({ section }) {
+    const prefix = SECTION_PREFIX[section.title] ?? section.title.toLowerCase().split(/\s+/)[0];
+    const prefixWithColon = `${prefix}:`;
+
     return (
         <div className="mb-6">
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">
@@ -89,19 +99,21 @@ function ReportSection({ section }) {
             {section.rows.length > 0 ? (
                 <table className="w-full text-sm">
                     <tbody>
-                        {section.rows.map((row, i) => (
-                            <tr key={`${row.account}-${i}`} className="hover:bg-gray-800/40">
-                                <td
-                                    className="py-0.5 pr-4 text-gray-300"
-                                    style={{ paddingLeft: `${(row.depth ?? 0) * 0.75}rem` }}
-                                >
-                                    {row.account}
-                                </td>
-                                <td className="py-0.5 text-right font-mono text-gray-100 whitespace-nowrap">
-                                    {row.amount}
-                                </td>
-                            </tr>
-                        ))}
+                        {section.rows.map((row, i) => {
+                            const display = row.account.startsWith(prefixWithColon)
+                                ? row.account.slice(prefixWithColon.length)
+                                : row.account;
+                            return (
+                                <tr key={`${row.account}-${i}`} className="hover:bg-gray-800/40" title={row.account}>
+                                    <td className="py-0.5 pr-4 font-mono text-gray-300">
+                                        {display}
+                                    </td>
+                                    <td className="py-0.5 text-right font-mono text-gray-100 whitespace-nowrap">
+                                        {row.amount}
+                                    </td>
+                                </tr>
+                            );
+                        })}
                     </tbody>
                 </table>
             ) : (

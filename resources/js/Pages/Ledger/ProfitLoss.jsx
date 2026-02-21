@@ -55,7 +55,16 @@ export default function ProfitLoss({
     );
 }
 
+const SECTION_PREFIX = {
+    Income: 'income',
+    Revenues: 'income',
+    Expenses: 'expenses',
+};
+
 function ReportSection({ section }) {
+    const prefix = SECTION_PREFIX[section.title] ?? section.title.toLowerCase().split(/\s+/)[0];
+    const prefixWithColon = `${prefix}:`;
+
     return (
         <div className="mb-6">
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">
@@ -64,19 +73,21 @@ function ReportSection({ section }) {
             {section.rows.length > 0 ? (
                 <table className="w-full text-sm">
                     <tbody>
-                        {section.rows.map((row, i) => (
-                            <tr key={`${row.account}-${i}`} className="hover:bg-gray-800/40">
-                                <td
-                                    className="py-0.5 pr-4 text-gray-300"
-                                    style={{ paddingLeft: `${(row.depth ?? 0) * 0.75}rem` }}
-                                >
-                                    {row.account}
-                                </td>
-                                <td className="py-0.5 text-right font-mono text-gray-100 whitespace-nowrap">
-                                    {row.amount}
-                                </td>
-                            </tr>
-                        ))}
+                        {section.rows.map((row, i) => {
+                            const display = row.account.startsWith(prefixWithColon)
+                                ? row.account.slice(prefixWithColon.length)
+                                : row.account;
+                            return (
+                                <tr key={`${row.account}-${i}`} className="hover:bg-gray-800/40" title={row.account}>
+                                    <td className="py-0.5 pr-4 font-mono text-gray-300">
+                                        {display}
+                                    </td>
+                                    <td className="py-0.5 text-right font-mono text-gray-100 whitespace-nowrap">
+                                        {row.amount}
+                                    </td>
+                                </tr>
+                            );
+                        })}
                     </tbody>
                 </table>
             ) : (

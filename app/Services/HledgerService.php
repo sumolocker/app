@@ -30,6 +30,37 @@ class HledgerService
     }
 
     /**
+     * Retrieve flat list of all account names known to the journal.
+     *
+     * @return array{ok: bool, accounts: list<string>, stderr: string}
+     */
+    public function getAccounts(string $path): array
+    {
+        $process = new Process(['hledger', '-f', $path, 'accounts'], env: self::LOCALE_ENV);
+        $process->setTimeout(30);
+        $process->run();
+
+        if (! $process->isSuccessful()) {
+            return [
+                'ok'       => false,
+                'accounts' => [],
+                'stderr'   => $process->getErrorOutput(),
+            ];
+        }
+
+        $lines = array_filter(
+            array_map('trim', explode("\n", $process->getOutput())),
+            fn (string $line) => $line !== '',
+        );
+
+        return [
+            'ok'       => true,
+            'accounts' => array_values($lines),
+            'stderr'   => '',
+        ];
+    }
+
+    /**
      * Retrieve balances as a stable normalized array of {account, amount} strings.
      *
      * Strategy:
@@ -273,7 +304,7 @@ class HledgerService
                     continue;
                 }
 
-                $account = is_string($prRow['prrName'] ?? null) ? $prRow['prrName'] : '';
+                $account = is_string($prRow['prrName'] ?? null) ? $this->cleanAccountName($prRow['prrName']) : '';
                 $amounts = $prRow['prrTotal'] ?? [];
                 $parsed  = $this->extractAmountDetail(is_array($amounts) ? $amounts : []);
 
@@ -379,7 +410,7 @@ class HledgerService
             // Account row
             if ($col0 !== '' && $current !== null) {
                 $current['rows'][] = [
-                    'account'     => $col0,
+                    'account'     => $this->cleanAccountName($col0),
                     'amount'      => $col1,
                     'amountValue' => $this->parseAmountValue($col1),
                     'commodity'   => $this->parseAmountCommodity($col1),
@@ -432,6 +463,17 @@ class HledgerService
         }
 
         return ['amount' => $formatted, 'amountValue' => $value, 'commodity' => $commodity];
+    }
+
+    /**
+     * Strip any trailing amount/commodity that hledger may embed in an account name.
+     * e.g. "equity:opening-balances -1000.00 GBP" → "equity:opening-balances"
+     */
+    private function cleanAccountName(string $name): string
+    {
+        $cleaned = preg_replace('/\s+[-\d][\d,.]*\s*[A-Za-z£€$¥]*\s*$/', '', $name);
+
+        return $cleaned !== null ? trim($cleaned) : trim($name);
     }
 
     private function inferNetLabel(string $command): string

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\JournalFile;
 use App\Services\JournalService;
+use App\Support\AccountSanitiser;
 use App\Support\JournalDefaults;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -11,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -139,6 +141,44 @@ class JournalController extends Controller
             'netTotalCommodity' => $result['netTotalCommodity'],
             'stderr'            => $result['stderr'],
         ]);
+    }
+
+    public function accounts(JournalFile $journal): Response
+    {
+        $this->authorize('view', $journal);
+
+        $result = $this->journals->getAccounts($journal);
+
+        return Inertia::render('Ledger/Accounts', [
+            'journalFile' => $journal->only('id', 'name'),
+            'ok'          => $result['ok'],
+            'accounts'    => $result['accounts'],
+            'stderr'      => $result['stderr'],
+        ]);
+    }
+
+    public function storeAccount(Request $request, JournalFile $journal): JsonResponse
+    {
+        $this->authorize('update', $journal);
+
+        $validated = $request->validate([
+            'type' => ['required', 'string', Rule::in(AccountSanitiser::VALID_TYPES)],
+            'path' => ['required', 'string', 'max:255'],
+        ]);
+
+        try {
+            $fullName = AccountSanitiser::buildFullName($validated['type'], $validated['path']);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['ok' => false, 'stderr' => $e->getMessage()], 422);
+        }
+
+        $result = $this->journals->addAccountDirective($journal, $fullName);
+
+        if (! $result['ok']) {
+            return response()->json(['ok' => false, 'stderr' => $result['stderr']], 422);
+        }
+
+        return response()->json($result);
     }
 
     public function rename(Request $request, JournalFile $journal): JsonResponse

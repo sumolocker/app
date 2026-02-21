@@ -88,7 +88,7 @@ export default function Index({ journalFiles }) {
     return (
         <AuthenticatedLayout
             header={
-                <h2 className="text-xl font-semibold leading-tight text-gray-800 dark:text-gray-200">
+                <h2 className="text-xl font-semibold leading-tight text-gray-100">
                     My Journals
                 </h2>
             }
@@ -105,7 +105,7 @@ export default function Index({ journalFiles }) {
                             value={data.name}
                             onChange={(e) => setData('name', e.target.value)}
                             placeholder="New journal name…"
-                            className="flex-1 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            className="flex-1 rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 placeholder-gray-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                         />
                         <button
                             type="submit"
@@ -116,16 +116,16 @@ export default function Index({ journalFiles }) {
                         </button>
                     </form>
                     {errors.name && (
-                        <p className="mb-4 text-sm text-red-600">{errors.name}</p>
+                        <p className="mb-4 text-sm text-red-400">{errors.name}</p>
                     )}
 
                     {/* Journal list */}
                     {journalFiles.length === 0 ? (
-                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                        <p className="text-sm text-gray-400">
                             No journals yet. Create one above.
                         </p>
                     ) : (
-                        <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white">
+                        <ul className="divide-y divide-gray-700 rounded-lg border border-gray-700 bg-gray-800">
                             {journalFiles.map((jf) => (
                                 <li key={jf.id} className="px-4 py-3">
                                     <div className="flex items-center justify-between">
@@ -138,19 +138,19 @@ export default function Index({ journalFiles }) {
                                                     onChange={(e) => setEditName(e.target.value)}
                                                     onKeyDown={(e) => handleRenameKeyDown(e, jf.id)}
                                                     disabled={editSaving}
-                                                    className="flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                    className="flex-1 rounded border border-gray-600 bg-gray-800 px-2 py-1 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                                 />
                                                 <button
                                                     onClick={() => submitRename(jf.id)}
                                                     disabled={editSaving || !editName.trim()}
-                                                    className="text-sm font-medium text-indigo-600 hover:underline disabled:opacity-50"
+                                                    className="text-sm font-medium text-indigo-400 hover:underline disabled:opacity-50"
                                                 >
                                                     {editSaving ? 'Saving…' : 'Save'}
                                                 </button>
                                                 <button
                                                     onClick={cancelRename}
                                                     disabled={editSaving}
-                                                    className="text-sm text-gray-500 hover:underline"
+                                                    className="text-sm text-gray-400 hover:underline"
                                                 >
                                                     Cancel
                                                 </button>
@@ -158,7 +158,7 @@ export default function Index({ journalFiles }) {
                                         ) : (
                                             <Link
                                                 href={route('journals.show', jf.id)}
-                                                className="text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                                                className="text-sm font-medium text-indigo-400 hover:underline"
                                             >
                                                 {jf.name}
                                             </Link>
@@ -178,16 +178,16 @@ export default function Index({ journalFiles }) {
 
                                             {confirmDelete === jf.id ? (
                                                 <span className="flex items-center gap-2 text-sm">
-                                                    <span className="text-gray-500">Delete?</span>
+                                                    <span className="text-gray-400">Delete?</span>
                                                     <button
                                                         onClick={() => handleDelete(jf.id)}
-                                                        className="font-medium text-red-600 hover:underline"
+                                                        className="font-medium text-red-400 hover:underline"
                                                     >
                                                         Yes
                                                     </button>
                                                     <button
                                                         onClick={() => setConfirmDelete(null)}
-                                                        className="font-medium text-gray-500 hover:underline"
+                                                        className="font-medium text-gray-400 hover:underline"
                                                     >
                                                         No
                                                     </button>
@@ -204,7 +204,7 @@ export default function Index({ journalFiles }) {
                                     </div>
 
                                     {editing === jf.id && editError && (
-                                        <p className="mt-1 text-xs text-red-600">{editError}</p>
+                                        <p className="mt-1 text-xs text-red-400">{editError}</p>
                                     )}
                                 </li>
                             ))}

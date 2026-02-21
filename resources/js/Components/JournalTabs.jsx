@@ -4,6 +4,7 @@ const TABS = [
     { key: 'editor',       label: 'Editor',        routeName: 'journals.show' },
     { key: 'balancesheet', label: 'Balance Sheet',  routeName: 'journals.balancesheet' },
     { key: 'profitloss',   label: 'Profit & Loss',  routeName: 'journals.profitloss' },
+    { key: 'accounts',     label: 'Accounts',       routeName: 'journals.accounts' },
 ];
 
 export default function JournalTabs({ journalId, active }) {
