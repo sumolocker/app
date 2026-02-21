@@ -59,3 +59,11 @@ Thumbs.db
 # Homestead
 Homestead.json
 Homestead.yaml
+
+# Laravel Boost
+# Laravel Boost (regeneratable)
+.mcp.json
+boost.json
+CLAUDE.md
+AGENTS.md
+junie/

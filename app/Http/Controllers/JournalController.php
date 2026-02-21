@@ -2,13 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreAccountRequest;
 use App\Models\JournalFile;
 use App\Services\JournalService;
-use App\Support\AccountSanitiser;
 use App\Support\JournalDefaults;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -36,8 +37,15 @@ class JournalController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        $this->authorize('create', JournalFile::class);
+
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('journal_files', 'name')->where('user_id', Auth::id()),
+            ],
         ]);
 
         $uuid          = Str::uuid()->toString();
@@ -51,7 +59,14 @@ class JournalController extends Controller
         $journal->encrypted_path = $encryptedPath;
         $journal->save();
 
-        $this->journals->write($journal, JournalDefaults::content($validated['name']));
+        $result = $this->journals->write($journal, JournalDefaults::content($validated['name']));
+
+        if (! $result['ok']) {
+            $journal->delete();
+
+            return redirect()->route('journals.index')
+                ->withErrors(['name' => 'Failed to initialize journal: ' . $result['stderr']]);
+        }
 
         return redirect()->route('journals.show', $journal);
     }
@@ -114,14 +129,10 @@ class JournalController extends Controller
         $result = $this->journals->getBalanceSheet($journal);
 
         return Inertia::render('Ledger/BalanceSheet', [
-            'journalFile'       => $journal->only('id', 'name'),
-            'ok'                => $result['ok'],
-            'sections'          => $result['sections'],
-            'netTotal'          => $result['netTotal'],
-            'netTotalLabel'     => $result['netTotalLabel'],
-            'netTotalValue'     => $result['netTotalValue'],
-            'netTotalCommodity' => $result['netTotalCommodity'],
-            'stderr'            => $result['stderr'],
+            'journalFile' => $journal->only('id', 'name'),
+            'ok'          => $result['ok'],
+            'sections'    => $result['sections'],
+            'stderr'      => $result['stderr'],
         ]);
     }
 
@@ -157,17 +168,12 @@ class JournalController extends Controller
         ]);
     }
 
-    public function storeAccount(Request $request, JournalFile $journal): JsonResponse
+    public function storeAccount(StoreAccountRequest $request, JournalFile $journal): JsonResponse
     {
         $this->authorize('update', $journal);
 
-        $validated = $request->validate([
-            'type' => ['required', 'string', Rule::in(AccountSanitiser::VALID_TYPES)],
-            'path' => ['required', 'string', 'max:255'],
-        ]);
-
         try {
-            $fullName = AccountSanitiser::buildFullName($validated['type'], $validated['path']);
+            $fullName = $request->accountFullName();
         } catch (InvalidArgumentException $e) {
             return response()->json(['ok' => false, 'stderr' => $e->getMessage()], 422);
         }
@@ -179,6 +185,22 @@ class JournalController extends Controller
         }
 
         return response()->json($result);
+    }
+
+    public function download(JournalFile $journal): HttpResponse
+    {
+        $this->authorize('view', $journal);
+
+        $plain    = $this->journals->read($journal);
+        $slug     = Str::slug($journal->name, '-') ?: ('journal-' . $journal->id);
+        $filename = $slug . '.journal';
+
+        return response($plain, 200, [
+            'Content-Type'        => 'text/plain; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Cache-Control'       => 'no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma'              => 'no-cache',
+        ]);
     }
 
     public function rename(Request $request, JournalFile $journal): JsonResponse

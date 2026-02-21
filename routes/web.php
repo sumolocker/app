@@ -20,6 +20,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('journals/{journal}/accounts', [JournalController::class, 'storeAccount'])
         ->name('journals.accounts.store');
 
+    Route::get('journals/{journal}/download', [JournalController::class, 'download'])
+        ->name('journals.download');
+
     Route::get('journals/{journal}/balancesheet', [JournalController::class, 'balanceSheet'])
         ->name('journals.balancesheet');
 

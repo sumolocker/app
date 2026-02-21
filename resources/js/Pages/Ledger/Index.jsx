@@ -88,7 +88,7 @@ export default function Index({ journalFiles }) {
     return (
         <AuthenticatedLayout
             header={
-                <h2 className="text-xl font-semibold leading-tight text-gray-100">
+                <h2 className="text-xl font-semibold leading-tight">
                     My Journals
                 </h2>
             }
@@ -105,7 +105,7 @@ export default function Index({ journalFiles }) {
                             value={data.name}
                             onChange={(e) => setData('name', e.target.value)}
                             placeholder="New journal name…"
-                            className="flex-1 rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 placeholder-gray-500 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            className="flex-1 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
                         />
                         <button
                             type="submit"
@@ -121,11 +121,11 @@ export default function Index({ journalFiles }) {
 
                     {/* Journal list */}
                     {journalFiles.length === 0 ? (
-                        <p className="text-sm text-gray-400">
+                        <p className="text-sm text-gray-500 dark:text-gray-400">
                             No journals yet. Create one above.
                         </p>
                     ) : (
-                        <ul className="divide-y divide-gray-700 rounded-lg border border-gray-700 bg-gray-800">
+                        <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-800">
                             {journalFiles.map((jf) => (
                                 <li key={jf.id} className="px-4 py-3">
                                     <div className="flex items-center justify-between">
@@ -138,7 +138,7 @@ export default function Index({ journalFiles }) {
                                                     onChange={(e) => setEditName(e.target.value)}
                                                     onKeyDown={(e) => handleRenameKeyDown(e, jf.id)}
                                                     disabled={editSaving}
-                                                    className="flex-1 rounded border border-gray-600 bg-gray-800 px-2 py-1 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                    className="flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
                                                 />
                                                 <button
                                                     onClick={() => submitRename(jf.id)}
@@ -168,12 +168,20 @@ export default function Index({ journalFiles }) {
                                             <StatusDot exitCode={jf.last_validation_exit_code} />
 
                                             {editing !== jf.id && confirmDelete !== jf.id && (
-                                                <button
-                                                    onClick={() => startRename(jf)}
-                                                    className="text-sm text-gray-400 hover:text-indigo-500"
-                                                >
-                                                    Rename
-                                                </button>
+                                                <>
+                                                    <a
+                                                        href={route('journals.download', jf.id)}
+                                                        className="text-sm text-gray-400 hover:text-indigo-500"
+                                                    >
+                                                        Download
+                                                    </a>
+                                                    <button
+                                                        onClick={() => startRename(jf)}
+                                                        className="text-sm text-gray-400 hover:text-indigo-500"
+                                                    >
+                                                        Rename
+                                                    </button>
+                                                </>
                                             )}
 
                                             {confirmDelete === jf.id ? (

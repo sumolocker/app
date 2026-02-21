@@ -1,6 +1,6 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { useState } from 'react';
-import JournalTabs from '@/Components/JournalTabs';
+import JournalPageHeader from '@/Components/JournalPageHeader';
 import NewAccountModal from '@/Components/NewAccountModal';
 
 const PREFIX_ORDER = ['assets', 'liabilities', 'equity', 'income', 'expenses'];
@@ -47,48 +47,29 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
     return (
         <>
             <Head title={`${journalFile.name} — Accounts`} />
+            <JournalPageHeader journalFile={journalFile} active="accounts" ok={ok} stderr={stderr} />
 
-            <div className="flex h-10 items-center justify-between border-b border-gray-700 bg-gray-900 px-4">
-                <div className="flex items-center gap-3">
-                    <Link
-                        href={route('journals.index')}
-                        className="text-sm text-gray-400 hover:text-gray-200"
-                    >
-                        &larr; Journals
-                    </Link>
-                    <span className="text-sm font-medium text-gray-100">{journalFile.name}</span>
-                </div>
-                <JournalTabs journalId={journalFile.id} active="accounts" />
-            </div>
-
-            {!ok && stderr && (
-                <div className="border-b border-red-800 bg-red-950 px-4 py-2">
-                    <p className="mb-1 text-xs font-semibold text-red-400">hledger error:</p>
-                    <pre className="whitespace-pre-wrap font-mono text-xs text-red-300">{stderr}</pre>
-                </div>
-            )}
-
-            <div className="min-h-screen bg-gray-900 text-gray-100">
+            <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100">
                 <div className="mx-auto max-w-4xl px-6 py-8">
                     <div className="mb-6 flex items-center justify-between">
                         <h1 className="text-lg font-semibold">Accounts</h1>
                         <button
                             onClick={() => setModalOpen(true)}
-                            className="rounded bg-gray-700 px-3 py-1.5 text-xs font-medium text-gray-100 transition-colors hover:bg-gray-600"
+                            className="rounded bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-800 transition-colors hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-100 dark:hover:bg-gray-600"
                         >
                             + New Account
                         </button>
                     </div>
 
                     {groups.length === 0 && (
-                        <p className="text-sm text-gray-500 italic">
+                        <p className="text-sm text-gray-400 italic dark:text-gray-500">
                             No accounts yet. Create one to get started.
                         </p>
                     )}
 
                     {groups.map((group) => (
                         <div key={group.prefix} className="mb-6">
-                            <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-400">
+                            <h2 className="mb-2 text-xs font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400">
                                 {group.label}
                             </h2>
                             <ul className="space-y-0.5">
@@ -101,7 +82,7 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
                                         <li
                                             key={name}
                                             title={name}
-                                            className="rounded px-2 py-0.5 font-mono text-sm text-gray-300 hover:bg-gray-800/40"
+                                            className="rounded px-2 py-0.5 font-mono text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/40"
                                         >
                                             {display}
                                         </li>

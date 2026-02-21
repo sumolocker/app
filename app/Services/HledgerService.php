@@ -237,6 +237,11 @@ class HledgerService
         ]);
     }
 
+    /**
+     * Empty compound-report structure for use when the journal is empty or a command fails.
+     *
+     * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
+     */
     public function emptyReport(string $stderr = ''): array
     {
         return [
@@ -354,7 +359,7 @@ class HledgerService
             return $this->emptyReport($process->getErrorOutput());
         }
 
-        $lines    = str_getcsv_lines($process->getOutput());
+        $lines    = self::parseCsvString($process->getOutput());
         $sections = [];
         $current  = null;
         $netTotal = '';
@@ -486,6 +491,27 @@ class HledgerService
     }
 
     /**
+     * Parse a CSV string into an array of rows (each row an array of fields).
+     *
+     * @return list<list<string>>
+     */
+    private static function parseCsvString(string $csv): array
+    {
+        $rows   = [];
+        $stream = fopen('php://memory', 'r+');
+        fwrite($stream, $csv);
+        rewind($stream);
+
+        while (($fields = fgetcsv($stream)) !== false) {
+            $rows[] = $fields;
+        }
+
+        fclose($stream);
+
+        return $rows;
+    }
+
+    /**
      * Parse a numeric value from a CSV amount string like "-205993.58 GBP".
      */
     private function parseAmountValue(string $amount): float
@@ -533,7 +559,7 @@ class HledgerService
         }
 
         $output  = $process->getOutput();
-        $lines   = str_getcsv_lines($output);
+        $lines   = self::parseCsvString($output);
         $result  = [];
         $headers = null;
 
@@ -558,25 +584,4 @@ class HledgerService
 
         return ['ok' => true, 'balances' => $result, 'stderr' => ''];
     }
-}
-
-/**
- * Parse a CSV string into an array of rows (each row an array of fields).
- *
- * @return list<list<string>>
- */
-function str_getcsv_lines(string $csv): array
-{
-    $rows   = [];
-    $stream = fopen('php://memory', 'r+');
-    fwrite($stream, $csv);
-    rewind($stream);
-
-    while (($fields = fgetcsv($stream)) !== false) {
-        $rows[] = $fields;
-    }
-
-    fclose($stream);
-
-    return $rows;
 }

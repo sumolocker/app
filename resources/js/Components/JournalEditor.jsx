@@ -1,81 +1,186 @@
-import { useEffect, useRef } from 'react';
-import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { useEffect, useRef } from "react";
+import {
+    EditorView,
+    keymap,
+    lineNumbers,
+    highlightActiveLine,
+} from "@codemirror/view";
+import { EditorState } from "@codemirror/state";
+import { catppuccinMocha } from "@catppuccin/codemirror";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
     HighlightStyle,
     StreamLanguage,
     syntaxHighlighting,
-} from '@codemirror/language';
-import { tags } from '@lezer/highlight';
+} from "@codemirror/language";
+import { tags, Tag } from "@lezer/highlight";
 
-/**
- * Minimal hledger journal StreamLanguage tokenizer.
- * Highlights: comment lines, date tokens, account names, and amounts.
- */
+/* ── Custom tags for account-category highlighting ─────────────── */
+
+const hTag = {
+    date: Tag.define(),
+    desc: Tag.define(),
+    directive: Tag.define(),
+    accountKw: Tag.define(),
+    acctAssets: Tag.define(),
+    acctLiabilities: Tag.define(),
+    acctEquity: Tag.define(),
+    acctIncome: Tag.define(),
+    acctExpenses: Tag.define(),
+};
+
+const ACCT_TOKEN = {
+    assets: "acct-assets",
+    liabilities: "acct-liabilities",
+    equity: "acct-equity",
+    income: "acct-income",
+    expenses: "acct-expenses",
+};
+
+function accountToken(name) {
+    return ACCT_TOKEN[name.split(":")[0]] || "variable";
+}
+
+/* ── StreamLanguage tokenizer ──────────────────────────────────── */
+
 const hledgerLanguage = StreamLanguage.define({
-    name: 'hledger',
-    startState: () => ({ inTransaction: false }),
+    name: "hledger",
+    tokenTable: {
+        "h-date": hTag.date,
+        "h-desc": hTag.desc,
+        "h-directive": hTag.directive,
+        "h-account-kw": hTag.accountKw,
+        "acct-assets": hTag.acctAssets,
+        "acct-liabilities": hTag.acctLiabilities,
+        "acct-equity": hTag.acctEquity,
+        "acct-income": hTag.acctIncome,
+        "acct-expenses": hTag.acctExpenses,
+    },
+    startState: () => ({ phase: "line", acctType: null }),
     token(stream, state) {
-        // Comment lines (starting with ; or #)
         if (stream.sol()) {
-            if (stream.match(/^[;#]/)) {
-                stream.skipToEnd();
-                return 'comment';
-            }
-            // Transaction date line: YYYY[-/.]MM[-/.]DD
-            if (stream.match(/^\d{4}[-/.]\d{2}[-/.]\d{2}/)) {
-                state.inTransaction = true;
-                return 'keyword'; // date
-            }
-            // Posting line (indented)
-            if (stream.match(/^\s+/)) {
-                // Amount: currency symbol or number
-                if (stream.match(/[A-Z$€£¥₹]+\s*[-\d]|[-\d]/, false)) {
-                    stream.match(/\S+/);
-                    return 'number';
-                }
-                // Account name
-                stream.match(/\S[\S ]*/);
-                return 'variableName';
-            }
-            state.inTransaction = false;
+            state.phase = "line";
+            state.acctType = null;
         }
-        stream.skipToEnd();
-        return null;
+
+        switch (state.phase) {
+            case "line": {
+                if (stream.match(/^[;#]/)) {
+                    stream.skipToEnd();
+                    state.phase = "done";
+                    return "comment";
+                }
+                if (stream.match(/^(?:commodity|D)\b/)) {
+                    stream.skipToEnd();
+                    state.phase = "done";
+                    return "h-directive";
+                }
+                if (stream.match(/^account\b/)) {
+                    state.phase = "acct-name";
+                    return "h-account-kw";
+                }
+                if (stream.match(/^\d{4}[-/.]\d{2}[-/.]\d{2}/)) {
+                    state.phase = "desc";
+                    return "h-date";
+                }
+                if (stream.match(/^\s+/)) {
+                    if (stream.peek() === ";" || stream.peek() === "#") {
+                        stream.skipToEnd();
+                        state.phase = "done";
+                        return "comment";
+                    }
+                    const m = stream.match(/\S(?:.*?\S)?(?=\s{2,}|$)/);
+                    if (m) {
+                        const tok = accountToken(m[0]);
+                        state.phase = "amount";
+                        state.acctType = tok;
+                        return tok;
+                    }
+                    stream.skipToEnd();
+                    state.phase = "done";
+                    return null;
+                }
+                stream.skipToEnd();
+                state.phase = "done";
+                return null;
+            }
+
+            case "acct-name": {
+                if (stream.eatSpace()) return null;
+                const a = stream.match(/\S+/);
+                state.phase = "done";
+                return a ? accountToken(a[0]) : null;
+            }
+
+            case "desc":
+                stream.skipToEnd();
+                state.phase = "done";
+                return "h-desc";
+
+            case "amount":
+                if (stream.eatSpace()) return null;
+                if (stream.peek() === ";" || stream.peek() === "#") {
+                    stream.skipToEnd();
+                    state.phase = "done";
+                    return "comment";
+                }
+                if (stream.match(/^[^;#]+/)) {
+                    state.phase = "done";
+                    return state.acctType || "number";
+                }
+                stream.next();
+                state.phase = "done";
+                return null;
+
+            case "done":
+                stream.skipToEnd();
+                return null;
+
+            default:
+                stream.next();
+                return null;
+        }
     },
     blankLine(state) {
-        state.inTransaction = false;
+        state.phase = "line";
     },
 });
 
+/* ── Catppuccin Mocha token-color overrides ────────────────────── */
+
 const hledgerHighlight = syntaxHighlighting(
     HighlightStyle.define([
-        { tag: tags.comment,      color: '#6a9955', fontStyle: 'italic' },
-        { tag: tags.keyword,      color: '#569cd6', fontWeight: 'bold' },  // dates
-        { tag: tags.variableName, color: '#9cdcfe' },                      // account names
-        { tag: tags.number,       color: '#b5cea8' },                      // amounts
+        { tag: hTag.date, color: "#89b4fa", fontWeight: "bold" },
+        { tag: hTag.desc, color: "#cdd6f4" },
+        { tag: hTag.directive, color: "#89b4fa", fontWeight: "bold" },
+        { tag: hTag.accountKw, color: "#cdd6f4" },
+        { tag: hTag.acctAssets, color: "#a6e3a1" },
+        { tag: hTag.acctLiabilities, color: "#f38ba8" },
+        { tag: hTag.acctEquity, color: "#cba6f7" },
+        { tag: hTag.acctIncome, color: "#94e2d5" },
+        { tag: hTag.acctExpenses, color: "#fab387" },
+        { tag: tags.number, color: "#f9e2af" },
+        { tag: tags.lineComment, fontStyle: "italic" },
     ]),
 );
 
-const editorTheme = EditorView.theme({
-    '&': {
-        height: '100%',
-        fontSize: '13px',
-        fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Code", monospace',
-        backgroundColor: '#1e1e1e',
-        color: '#d4d4d4',
+/* ── Editor chrome ─────────────────────────────────────────────── */
+
+const editorLayout = EditorView.theme(
+    {
+        "&": {
+            height: "100%",
+            fontSize: "13px",
+            fontFamily:
+                '"JetBrains Mono", "Fira Code", "Cascadia Code", monospace',
+        },
+        ".cm-content": { padding: "8px 0" },
+        ".cm-line": { padding: "0 12px" },
     },
-    '.cm-content': { caretColor: '#d4d4d4', padding: '8px 0' },
-    '.cm-line': { padding: '0 12px' },
-    '.cm-gutters': { backgroundColor: '#1e1e1e', color: '#858585', border: 'none' },
-    '.cm-activeLineGutter': { backgroundColor: '#2a2d2e' },
-    '.cm-activeLine': { backgroundColor: '#2a2d2e' },
-    '.cm-cursor': { borderLeftColor: '#d4d4d4' },
-    '.cm-selectionBackground': { backgroundColor: '#264f78' },
-    '&.cm-focused .cm-selectionBackground': { backgroundColor: '#264f78' },
-    '.cm-scroller': { overflow: 'auto' },
-}, { dark: true });
+    { dark: true },
+);
+
+/* ── Component ─────────────────────────────────────────────────── */
 
 export default function JournalEditor({ content, onChange }) {
     const containerRef = useRef(null);
@@ -85,14 +190,15 @@ export default function JournalEditor({ content, onChange }) {
         if (!containerRef.current) return;
 
         const startState = EditorState.create({
-            doc: content ?? '',
+            doc: content ?? "",
             extensions: [
+                catppuccinMocha,
+                hledgerLanguage,
+                hledgerHighlight,
+                editorLayout,
                 lineNumbers(),
                 history(),
                 highlightActiveLine(),
-                hledgerLanguage,
-                hledgerHighlight,
-                editorTheme,
                 keymap.of([...defaultKeymap, ...historyKeymap]),
                 EditorView.updateListener.of((update) => {
                     if (update.docChanged && onChange) {
@@ -103,25 +209,26 @@ export default function JournalEditor({ content, onChange }) {
             ],
         });
 
-        const view = new EditorView({ state: startState, parent: containerRef.current });
+        const view = new EditorView({
+            state: startState,
+            parent: containerRef.current,
+        });
         viewRef.current = view;
 
         return () => {
             view.destroy();
             viewRef.current = null;
         };
-        // Only run on mount — external content changes are handled below.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // Sync external content changes without re-mounting.
     useEffect(() => {
         const view = viewRef.current;
         if (!view) return;
         const current = view.state.doc.toString();
         if (current !== content) {
             view.dispatch({
-                changes: { from: 0, to: current.length, insert: content ?? '' },
+                changes: { from: 0, to: current.length, insert: content ?? "" },
             });
         }
     }, [content]);

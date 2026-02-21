@@ -11,7 +11,6 @@ class JournalFile extends Model
     use HasUuids;
 
     protected $fillable = [
-        'user_id',
         'name',
         'content_hash',
         'last_validated_at',

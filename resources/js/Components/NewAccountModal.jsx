@@ -57,17 +57,17 @@ export default function NewAccountModal({ journalId, onClose }) {
     }
 
     return (
-        <Modal show onClose={onClose} maxWidth="md" panelClassName="border border-gray-700 bg-gray-800">
+        <Modal show onClose={onClose} maxWidth="md" panelClassName="border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
             <div className="p-6">
-                <h2 className="mb-4 text-sm font-semibold text-gray-100">New Account</h2>
+                <h2 className="mb-4 text-sm font-semibold text-gray-900 dark:text-gray-100">New Account</h2>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                        <label className="mb-1 block text-xs font-medium text-gray-400">Type</label>
+                        <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">Type</label>
                         <select
                             value={type}
                             onChange={(e) => setType(e.target.value)}
-                            className="w-full rounded border border-gray-600 bg-gray-900 px-3 py-1.5 text-sm text-gray-100 focus:border-gray-500 focus:outline-none"
+                            className="w-full rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:focus:border-gray-500"
                         >
                             {VALID_TYPES.map((t) => (
                                 <option key={t} value={t}>{TYPE_LABELS[t]}</option>
@@ -76,36 +76,36 @@ export default function NewAccountModal({ journalId, onClose }) {
                     </div>
 
                     <div>
-                        <label className="mb-1 block text-xs font-medium text-gray-400">Path</label>
+                        <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">Path</label>
                         <input
                             type="text"
                             value={path}
                             onChange={(e) => { setPath(e.target.value); setError(null); setInfo(null); }}
                             placeholder="bank:monzo"
-                            className="w-full rounded border border-gray-600 bg-gray-900 px-3 py-1.5 text-sm text-gray-100 placeholder-gray-600 focus:border-gray-500 focus:outline-none"
+                            className="w-full rounded border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100 dark:placeholder-gray-600 dark:focus:border-gray-500"
                             autoFocus
                         />
-                        <p className="mt-1 text-xs text-gray-500">
+                        <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
                             Tip: use &apos;:&apos; for sub-accounts (e.g., repairs-maintenance:flat).
                         </p>
                     </div>
 
                     {preview && (
-                        <div className="rounded border border-gray-700 bg-gray-900 px-3 py-2">
-                            <span className="text-xs text-gray-500">Preview: </span>
-                            <span className="font-mono text-xs text-gray-200">{preview}</span>
+                        <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-900">
+                            <span className="text-xs text-gray-400 dark:text-gray-500">Preview: </span>
+                            <span className="font-mono text-xs text-gray-700 dark:text-gray-200">{preview}</span>
                         </div>
                     )}
 
                     {error && (
-                        <div className="rounded border border-red-800 bg-red-950 px-3 py-2">
-                            <pre className="whitespace-pre-wrap font-mono text-xs text-red-300">{error}</pre>
+                        <div className="rounded border border-red-300 bg-red-50 px-3 py-2 dark:border-red-800 dark:bg-red-950">
+                            <pre className="whitespace-pre-wrap font-mono text-xs text-red-600 dark:text-red-300">{error}</pre>
                         </div>
                     )}
 
                     {info && (
-                        <div className="rounded border border-blue-800 bg-blue-950 px-3 py-2">
-                            <p className="text-xs text-blue-300">{info}</p>
+                        <div className="rounded border border-blue-300 bg-blue-50 px-3 py-2 dark:border-blue-800 dark:bg-blue-950">
+                            <p className="text-xs text-blue-600 dark:text-blue-300">{info}</p>
                         </div>
                     )}
 
@@ -113,14 +113,14 @@ export default function NewAccountModal({ journalId, onClose }) {
                         <button
                             type="button"
                             onClick={onClose}
-                            className="rounded px-3 py-1.5 text-xs font-medium text-gray-400 transition-colors hover:text-gray-200"
+                            className="rounded px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
                         >
                             Cancel
                         </button>
                         <button
                             type="submit"
                             disabled={!canSubmit}
-                            className="rounded bg-gray-600 px-3 py-1.5 text-xs font-medium text-gray-100 transition-colors hover:bg-gray-500 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="rounded bg-gray-200 px-3 py-1.5 text-xs font-medium text-gray-800 transition-colors hover:bg-gray-300 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-gray-600 dark:text-gray-100 dark:hover:bg-gray-500"
                         >
                             {submitting ? 'Creating...' : 'Create Account'}
                         </button>

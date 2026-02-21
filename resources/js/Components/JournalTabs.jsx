@@ -19,8 +19,8 @@ export default function JournalTabs({ journalId, active }) {
                         className={
                             'rounded-t px-3 py-1.5 text-xs font-medium transition-colors ' +
                             (isCurrent
-                                ? 'bg-gray-800 text-gray-100'
-                                : 'text-gray-400 hover:bg-gray-800/50 hover:text-gray-200')
+                                ? 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100'
+                                : 'text-gray-500 hover:bg-gray-100/50 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800/50 dark:hover:text-gray-200')
                         }
                     >
                         {tab.label}

@@ -35,10 +35,17 @@ class JournalService
     {
         $this->assertPathSafe($journalFile->encrypted_path);
 
-        $lockPath      = storage_path('app/locks/' . $journalFile->id . '.lock');
-        $tmpRelPath    = 'tmp/' . Str::uuid() . '.journal';
-        $tmpAbsPath    = Storage::path($tmpRelPath);
-        $encTmpRelPath = null;
+        return $this->withJournalLock($journalFile, function () use ($journalFile, $plainText) {
+            return $this->commitWrite($journalFile, $plainText);
+        });
+    }
+
+    /**
+     * Acquire the per-journal exclusive flock, run a callback, release.
+     */
+    private function withJournalLock(JournalFile $journalFile, callable $callback): array
+    {
+        $lockPath = storage_path('app/locks/' . $journalFile->id . '.lock');
 
         $lockHandle = fopen($lockPath, 'c');
         if ($lockHandle === false) {
@@ -49,6 +56,23 @@ class JournalService
             fclose($lockHandle);
             throw new RuntimeException('Could not acquire lock: ' . $lockPath);
         }
+
+        try {
+            return $callback();
+        } finally {
+            flock($lockHandle, LOCK_UN);
+            fclose($lockHandle);
+        }
+    }
+
+    /**
+     * Inner write: validate, encrypt, and atomically replace. Caller must hold the lock.
+     */
+    private function commitWrite(JournalFile $journalFile, string $plainText): array
+    {
+        $tmpRelPath    = 'tmp/' . Str::uuid() . '.journal';
+        $tmpAbsPath    = Storage::path($tmpRelPath);
+        $encTmpRelPath = null;
 
         try {
             file_put_contents($tmpAbsPath, $plainText);
@@ -70,7 +94,7 @@ class JournalService
             }
 
             rename(Storage::path($encTmpRelPath), Storage::path($journalFile->encrypted_path));
-            $encTmpRelPath = null; // rename succeeded — nothing to clean up
+            $encTmpRelPath = null;
 
             $journalFile->update([
                 'content_hash'              => hash('sha256', $plainText),
@@ -86,9 +110,6 @@ class JournalService
             if ($encTmpRelPath !== null && Storage::exists($encTmpRelPath)) {
                 Storage::delete($encTmpRelPath);
             }
-
-            flock($lockHandle, LOCK_UN);
-            fclose($lockHandle);
         }
     }
 
@@ -129,6 +150,8 @@ class JournalService
      * Runs both balancesheetequity and incomestatement against the same
      * temp file. If net income is non-zero, a synthetic "Retained Earnings"
      * row is injected into the Equity section so the balance sheet balances.
+     *
+     * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
      */
     public function getBalanceSheet(JournalFile $journalFile): array
     {
@@ -187,6 +210,8 @@ class JournalService
 
     /**
      * Income Statement (Income, Expenses).
+     *
+     * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
      */
     public function getProfitAndLoss(JournalFile $journalFile): array
     {
@@ -210,29 +235,61 @@ class JournalService
     /**
      * Insert an `account` directive into the journal if the account doesn't already exist.
      *
-     * Duplicate detection uses hledger's full account list (directives + postings).
-     * The directive is placed after the header block (commodity/D lines), inside a
-     * `; Accounts` section that is created if missing.
+     * The entire read → duplicate-check → modify → write sequence runs under a
+     * single per-journal flock so concurrent calls cannot lose updates.
      *
      * @return array{ok: bool, account?: string, message?: string, stderr?: string}
      */
     public function addAccountDirective(JournalFile $journalFile, string $fullName): array
     {
-        $existing = $this->getAccounts($journalFile);
+        $this->assertPathSafe($journalFile->encrypted_path);
 
-        if ($existing['ok'] && in_array($fullName, $existing['accounts'], true)) {
-            return ['ok' => true, 'account' => $fullName, 'message' => 'Already exists'];
-        }
+        return $this->withJournalLock($journalFile, function () use ($journalFile, $fullName) {
+            $plainText = $this->read($journalFile);
 
-        $plainText = $this->read($journalFile);
+            if ($plainText === '') {
+                return ['ok' => false, 'stderr' => 'Journal is empty.'];
+            }
 
-        $newLine  = 'account ' . $fullName;
-        $lines    = explode("\n", $plainText);
-        $inserted = false;
+            // Duplicate check via hledger (uses a temp file under the lock)
+            $tmpPath = Storage::path('tmp/' . Str::uuid() . '.journal');
+            try {
+                file_put_contents($tmpPath, $plainText);
+                chmod($tmpPath, 0600);
+                $existing = $this->hledger->getAccounts($tmpPath);
+            } finally {
+                if (file_exists($tmpPath)) {
+                    unlink($tmpPath);
+                }
+            }
 
-        // Find insertion point: after last commodity/D directive, within ; Accounts section.
-        $insertAfter       = -1;
-        $accountsSectionAt = -1;
+            if ($existing['ok'] && in_array($fullName, $existing['accounts'], true)) {
+                return ['ok' => true, 'account' => $fullName, 'message' => 'Already exists'];
+            }
+
+            $modified = $this->insertAccountLine($plainText, $fullName);
+            $result   = $this->commitWrite($journalFile, $modified);
+
+            if (! $result['ok']) {
+                return ['ok' => false, 'stderr' => $result['stderr']];
+            }
+
+            return ['ok' => true, 'account' => $fullName];
+        });
+    }
+
+    /**
+     * Insert an `account` directive line into journal text.
+     * Places it inside a `; Accounts` section (created if missing),
+     * after the header block (commodity/D lines).
+     */
+    private function insertAccountLine(string $plainText, string $fullName): string
+    {
+        $newLine = 'account ' . $fullName;
+        $lines   = explode("\n", $plainText);
+
+        $insertAfter        = -1;
+        $accountsSectionAt  = -1;
         $accountsSectionEnd = -1;
 
         foreach ($lines as $i => $line) {
@@ -258,21 +315,12 @@ class JournalService
         if ($accountsSectionAt >= 0) {
             $pos = $accountsSectionEnd >= 0 ? $accountsSectionEnd + 1 : $accountsSectionAt + 1;
             array_splice($lines, $pos, 0, [$newLine]);
-            $inserted = true;
-        }
-
-        if (! $inserted) {
+        } else {
             $pos = $insertAfter + 1;
             array_splice($lines, $pos, 0, ['', '; Accounts', $newLine]);
         }
 
-        $result = $this->write($journalFile, implode("\n", $lines));
-
-        if (! $result['ok']) {
-            return ['ok' => false, 'stderr' => $result['stderr']];
-        }
-
-        return ['ok' => true, 'account' => $fullName];
+        return implode("\n", $lines);
     }
 
     /**

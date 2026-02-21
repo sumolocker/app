@@ -11,22 +11,22 @@
 export default function BalancePanel({ balances, error }) {
     return (
         <div className="h-full overflow-auto px-4 py-4">
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-400">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400">
                 Balances
             </h2>
 
             {error && (
-                <div className="mb-3 rounded border border-red-800 bg-red-950 px-3 py-2">
-                    <p className="mb-1 text-xs font-semibold text-red-400">
+                <div className="mb-3 rounded border border-red-300 bg-red-50 px-3 py-2 dark:border-red-800 dark:bg-red-950">
+                    <p className="mb-1 text-xs font-semibold text-red-600 dark:text-red-400">
                         Balance fetch error:
                     </p>
-                    <pre className="whitespace-pre-wrap font-mono text-xs text-red-300">{error}</pre>
+                    <pre className="whitespace-pre-wrap font-mono text-xs text-red-500 dark:text-red-300">{error}</pre>
                 </div>
             )}
 
             {(!Array.isArray(balances) || balances.length === 0) ? (
                 !error && (
-                    <div className="flex items-center justify-center pt-8 text-sm text-gray-500">
+                    <div className="flex items-center justify-center pt-8 text-sm text-gray-400 dark:text-gray-500">
                         No balances yet.
                     </div>
                 )
@@ -43,14 +43,14 @@ export default function BalancePanel({ balances, error }) {
                                     key={`${account}-${i}`}
                                     className={
                                         isTotal
-                                            ? 'border-t border-gray-600 font-semibold'
-                                            : 'hover:bg-gray-800/40'
+                                            ? 'border-t border-gray-200 font-semibold dark:border-gray-600'
+                                            : 'hover:bg-gray-50 dark:hover:bg-gray-800/40'
                                     }
                                 >
-                                    <td className="py-0.5 pr-4 text-gray-300">
+                                    <td className="py-0.5 pr-4 text-gray-700 dark:text-gray-300">
                                         {account}
                                     </td>
-                                    <td className="py-0.5 text-right font-mono text-gray-100 whitespace-nowrap">
+                                    <td className="py-0.5 text-right font-mono text-gray-900 whitespace-nowrap dark:text-gray-100">
                                         {amount}
                                     </td>
                                 </tr>

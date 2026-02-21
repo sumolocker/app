@@ -1,0 +1,34 @@
+import { Link } from '@inertiajs/react';
+import JournalTabs from '@/Components/JournalTabs';
+
+export default function JournalPageHeader({ journalFile, active, actions, ok, stderr }) {
+    return (
+        <>
+            <div className="flex h-10 items-center justify-between border-b border-gray-200 bg-white px-4 dark:border-gray-700 dark:bg-gray-900">
+                <div className="flex items-center gap-3">
+                    <Link
+                        href={route('journals.index')}
+                        className="text-sm text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                    >
+                        ← Journals
+                    </Link>
+                    <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{journalFile.name}</span>
+                </div>
+
+                <div className="flex items-center gap-4">
+                    <JournalTabs journalId={journalFile.id} active={active} />
+                    <div className="w-[7.5rem]">
+                        {actions}
+                    </div>
+                </div>
+            </div>
+
+            {!ok && stderr && (
+                <div className="border-b border-red-300 bg-red-50 px-4 py-2 dark:border-red-800 dark:bg-red-950">
+                    <p className="mb-1 text-xs font-semibold text-red-600 dark:text-red-400">hledger error:</p>
+                    <pre className="whitespace-pre-wrap font-mono text-xs text-red-500 dark:text-red-300">{stderr}</pre>
+                </div>
+            )}
+        </>
+    );
+}
