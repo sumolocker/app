@@ -34,7 +34,7 @@ export default function ProfitLoss({
                         <div className="mt-6 border-t border-gray-200 pt-3 dark:border-gray-600">
                             <div className="flex justify-between text-sm font-semibold">
                                 <span>{netTotalLabel}</span>
-                                <span className="font-mono">{netTotal}</span>
+                                <span className="tabular-nums">{netTotal}</span>
                             </div>
                         </div>
                     )}

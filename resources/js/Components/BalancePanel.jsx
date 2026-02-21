@@ -20,11 +20,13 @@ export default function BalancePanel({ balances, error }) {
                     <p className="mb-1 text-xs font-semibold text-red-600 dark:text-red-400">
                         Balance fetch error:
                     </p>
-                    <pre className="whitespace-pre-wrap font-mono text-xs text-red-500 dark:text-red-300">{error}</pre>
+                    <pre className="whitespace-pre-wrap tabular-nums text-xs text-red-500 dark:text-red-300">
+                        {error}
+                    </pre>
                 </div>
             )}
 
-            {(!Array.isArray(balances) || balances.length === 0) ? (
+            {!Array.isArray(balances) || balances.length === 0 ? (
                 !error && (
                     <div className="flex items-center justify-center pt-8 text-sm text-gray-400 dark:text-gray-500">
                         No balances yet.
@@ -34,23 +36,23 @@ export default function BalancePanel({ balances, error }) {
                 <table className="w-full text-sm">
                     <tbody>
                         {balances.map((row, i) => {
-                            const account = String(row?.account ?? '');
-                            const amount = String(row?.amount ?? '');
-                            const isTotal = account === 'Total';
+                            const account = String(row?.account ?? "");
+                            const amount = String(row?.amount ?? "");
+                            const isTotal = account === "Total";
 
                             return (
                                 <tr
                                     key={`${account}-${i}`}
                                     className={
                                         isTotal
-                                            ? 'border-t border-gray-200 font-semibold dark:border-gray-600'
-                                            : 'hover:bg-gray-50 dark:hover:bg-gray-800/40'
+                                            ? "border-t border-gray-200 font-semibold dark:border-gray-600"
+                                            : "hover:bg-gray-50 dark:hover:bg-gray-800/40"
                                     }
                                 >
                                     <td className="py-0.5 pr-4 text-gray-700 dark:text-gray-300">
                                         {account}
                                     </td>
-                                    <td className="py-0.5 text-right font-mono text-gray-900 whitespace-nowrap dark:text-gray-100">
+                                    <td className="py-0.5 text-right tabular-nums text-gray-900 whitespace-nowrap dark:text-gray-100">
                                         {amount}
                                     </td>
                                 </tr>

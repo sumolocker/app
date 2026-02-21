@@ -1,8 +1,8 @@
-import { useState, useCallback } from 'react';
-import { Head } from '@inertiajs/react';
-import JournalEditor from '@/Components/JournalEditor';
-import BalancePanel from '@/Components/BalancePanel';
-import JournalPageHeader from '@/Components/JournalPageHeader';
+import { useState, useCallback } from "react";
+import { Head } from "@inertiajs/react";
+import JournalEditor from "@/Components/JournalEditor";
+import BalancePanel from "@/Components/BalancePanel";
+import JournalPageHeader from "@/Components/JournalPageHeader";
 
 export default function Show({
     journalFile,
@@ -11,14 +11,14 @@ export default function Show({
     ok: initialOk,
     stderr: initialStderr,
 }) {
-    const [content, setContent]           = useState(initialContent ?? '');
-    const [balances, setBalances]         = useState(initialBalances ?? []);
+    const [content, setContent] = useState(initialContent ?? "");
+    const [balances, setBalances] = useState(initialBalances ?? []);
     const [balanceError, setBalanceError] = useState(
-        initialOk === false ? (initialStderr || 'Balance fetch failed.') : null,
+        initialOk === false ? initialStderr || "Balance fetch failed." : null,
     );
-    const [saving, setSaving]             = useState(false);
-    const [error, setError]               = useState(null);
-    const [saved, setSaved]               = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(null);
+    const [saved, setSaved] = useState(false);
 
     const handleChange = useCallback((value) => {
         setContent(value);
@@ -31,12 +31,14 @@ export default function Show({
         setSaved(false);
 
         try {
-            const res = await fetch(route('journals.update', journalFile.id), {
-                method: 'PUT',
+            const res = await fetch(route("journals.update", journalFile.id), {
+                method: "PUT",
                 headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
-                    Accept: 'application/json',
+                    "Content-Type": "application/json",
+                    "X-CSRF-TOKEN":
+                        document.querySelector('meta[name="csrf-token"]')
+                            ?.content ?? "",
+                    Accept: "application/json",
                 },
                 body: JSON.stringify({ content }),
             });
@@ -45,12 +47,10 @@ export default function Show({
 
             if (json.ok) {
                 setBalances(json.balances ?? []);
-                setBalanceError(
-                    json.stderr ? json.stderr : null,
-                );
+                setBalanceError(json.stderr ? json.stderr : null);
                 setSaved(true);
             } else {
-                setError(json.stderr ?? 'Unknown error.');
+                setError(json.stderr ?? "Unknown error.");
             }
         } catch (e) {
             setError(e.message);
@@ -61,7 +61,9 @@ export default function Show({
 
     const saveActions = (
         <div className="flex items-center gap-3">
-            <span className={`text-xs text-green-600 dark:text-green-400 transition-opacity ${saved ? 'opacity-100' : 'opacity-0'}`}>
+            <span
+                className={`text-xs text-green-600 dark:text-green-400 transition-opacity ${saved ? "opacity-100" : "opacity-0"}`}
+            >
                 Saved
             </span>
             <button
@@ -69,7 +71,7 @@ export default function Show({
                 disabled={saving}
                 className="rounded bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? "Saving…" : "Save"}
             </button>
         </div>
     );
@@ -77,18 +79,24 @@ export default function Show({
     return (
         <>
             <Head title={journalFile.name} />
-            <JournalPageHeader journalFile={journalFile} active="editor" actions={saveActions} />
+            <JournalPageHeader
+                journalFile={journalFile}
+                active="editor"
+                actions={saveActions}
+            />
 
             {error && (
                 <div className="border-b border-red-300 bg-red-50 px-4 py-2 dark:border-red-800 dark:bg-red-950">
                     <p className="mb-1 text-xs font-semibold text-red-600 dark:text-red-400">
                         hledger error — journal not saved:
                     </p>
-                    <pre className="whitespace-pre-wrap font-mono text-xs text-red-500 dark:text-red-300">{error}</pre>
+                    <pre className="whitespace-pre-wrap tabular-nums text-xs text-red-500 dark:text-red-300">
+                        {error}
+                    </pre>
                 </div>
             )}
 
-            <div className="flex" style={{ height: 'calc(100vh - 2.5rem)' }}>
+            <div className="flex" style={{ height: "calc(100vh - 2.5rem)" }}>
                 <div className="w-[28rem] min-w-[20rem] shrink-0 overflow-auto border-r border-gray-200 bg-white text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
                     <BalancePanel balances={balances} error={balanceError} />
                 </div>

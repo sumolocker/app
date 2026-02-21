@@ -1,15 +1,15 @@
-import { Head } from '@inertiajs/react';
-import { useState } from 'react';
-import JournalPageHeader from '@/Components/JournalPageHeader';
-import NewAccountModal from '@/Components/NewAccountModal';
+import { Head } from "@inertiajs/react";
+import { useState } from "react";
+import JournalPageHeader from "@/Components/JournalPageHeader";
+import NewAccountModal from "@/Components/NewAccountModal";
 
-const PREFIX_ORDER = ['assets', 'liabilities', 'equity', 'income', 'expenses'];
+const PREFIX_ORDER = ["assets", "liabilities", "equity", "income", "expenses"];
 const PREFIX_LABELS = {
-    assets: 'Assets',
-    liabilities: 'Liabilities',
-    equity: 'Equity',
-    income: 'Income',
-    expenses: 'Expenses',
+    assets: "Assets",
+    liabilities: "Liabilities",
+    equity: "Equity",
+    income: "Income",
+    expenses: "Expenses",
 };
 
 function groupByPrefix(accounts) {
@@ -20,7 +20,7 @@ function groupByPrefix(accounts) {
     const other = [];
 
     for (const name of accounts) {
-        const prefix = name.split(':')[0];
+        const prefix = name.split(":")[0];
         if (groups[prefix]) {
             groups[prefix].push(name);
         } else {
@@ -28,12 +28,12 @@ function groupByPrefix(accounts) {
         }
     }
 
-    const result = PREFIX_ORDER
-        .filter((p) => groups[p].length > 0)
-        .map((p) => ({ prefix: p, label: PREFIX_LABELS[p], accounts: groups[p] }));
+    const result = PREFIX_ORDER.filter((p) => groups[p].length > 0).map(
+        (p) => ({ prefix: p, label: PREFIX_LABELS[p], accounts: groups[p] }),
+    );
 
     if (other.length > 0) {
-        result.push({ prefix: 'other', label: 'Other', accounts: other });
+        result.push({ prefix: "other", label: "Other", accounts: other });
     }
 
     return result;
@@ -47,7 +47,12 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
     return (
         <>
             <Head title={`${journalFile.name} — Accounts`} />
-            <JournalPageHeader journalFile={journalFile} active="accounts" ok={ok} stderr={stderr} />
+            <JournalPageHeader
+                journalFile={journalFile}
+                active="accounts"
+                ok={ok}
+                stderr={stderr}
+            />
 
             <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100">
                 <div className="mx-auto max-w-4xl px-6 py-8">
@@ -75,14 +80,16 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
                             <ul className="space-y-0.5">
                                 {group.accounts.map((name) => {
                                     const prefixWithColon = `${group.prefix}:`;
-                                    const display = name.startsWith(prefixWithColon)
+                                    const display = name.startsWith(
+                                        prefixWithColon,
+                                    )
                                         ? name.slice(prefixWithColon.length)
                                         : name;
                                     return (
                                         <li
                                             key={name}
                                             title={name}
-                                            className="rounded px-2 py-0.5 font-mono text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/40"
+                                            className="rounded px-2 py-0.5 tabular-nums text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/40"
                                         >
                                             {display}
                                         </li>

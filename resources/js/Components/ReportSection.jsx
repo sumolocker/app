@@ -33,10 +33,10 @@ export default function ReportSection({ section }) {
                                     className="hover:bg-gray-50 dark:hover:bg-gray-800/40"
                                     title={row.account}
                                 >
-                                    <td className="py-0.5 pr-4 font-mono text-gray-700 dark:text-gray-300">
+                                    <td className="py-0.5 pr-4 tabular-nums text-gray-700 dark:text-gray-300">
                                         {display}
                                     </td>
-                                    <td className="py-0.5 text-right font-mono text-gray-900 whitespace-nowrap dark:text-gray-100">
+                                    <td className="py-0.5 text-right tabular-nums text-gray-900 whitespace-nowrap dark:text-gray-100">
                                         {row.amount}
                                     </td>
                                 </tr>
@@ -52,7 +52,7 @@ export default function ReportSection({ section }) {
             {section.total && (
                 <div className="mt-1 flex justify-between border-t border-gray-200 pt-1 text-sm font-semibold dark:border-gray-700">
                     <span>Total {section.title}</span>
-                    <span className="font-mono">{section.total}</span>
+                    <span className="tabular-nums">{section.total}</span>
                 </div>
             )}
         </div>

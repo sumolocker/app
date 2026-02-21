@@ -39,7 +39,7 @@ export default function BalanceSheet({ journalFile, ok, sections, stderr }) {
                             <span className="text-xs uppercase tracking-widest text-gray-500 dark:text-gray-400">
                                 Equity (Net Assets)
                             </span>
-                            <p className="font-mono text-xl font-bold text-gray-900 dark:text-gray-50">
+                            <p className="tabular-nums text-xl font-bold text-gray-900 dark:text-gray-50">
                                 {netAssets.toFixed(2)} {commodity}
                             </p>
                         </div>
@@ -54,7 +54,7 @@ export default function BalanceSheet({ journalFile, ok, sections, stderr }) {
                             <span>Check: Assets - (Liabilities + Equity)</span>
                             <span
                                 className={
-                                    "font-mono " +
+                                    "tabular-nums " +
                                     (Math.abs(checkValue) < 0.015
                                         ? "text-green-600 dark:text-green-400"
                                         : "text-yellow-600 dark:text-yellow-400")
