@@ -1,0 +1,207 @@
+import { Head, router } from "@inertiajs/react";
+import { useState } from "react";
+import JournalPageHeader from "@/Components/JournalPageHeader";
+import NewTransactionModal from "@/Components/NewTransactionModal";
+import WarningPill from "@/Components/WarningPill";
+import useDateInputGuard from "@/Hooks/useDateInputGuard";
+
+export default function Transactions({
+    journalFile,
+    transactions = [],
+    ok,
+    stderr,
+    accounts = [],
+    commodity = "",
+    from,
+    to,
+    q,
+    dateWarning,
+}) {
+    const [showTxModal, setShowTxModal] = useState(false);
+    const [search, setSearch] = useState(q ?? "");
+
+    const fromGuard = useDateInputGuard(from ?? "");
+    const toGuard = useDateInputGuard(to ?? "");
+
+    const rangeInvalid =
+        fromGuard.value !== "" && toGuard.value !== "" && fromGuard.value > toGuard.value;
+    const anyCleared = fromGuard.cleared || toGuard.cleared;
+    const applyDisabled = rangeInvalid;
+
+    function applyFilter() {
+        if (applyDisabled) return;
+        const params = {};
+        if (fromGuard.value) params.from = fromGuard.value;
+        if (toGuard.value) params.to = toGuard.value;
+        if (search.trim()) params.q = search.trim();
+        router.get(
+            route("journals.transactions", journalFile.id),
+            params,
+            { preserveState: true },
+        );
+    }
+
+    function clearFilter() {
+        fromGuard.reset();
+        toGuard.reset();
+        setSearch("");
+        router.get(route("journals.transactions", journalFile.id), {}, {
+            preserveState: true,
+        });
+    }
+
+    const hasFilters = from || to || q;
+
+    const actions = (
+        <div className="flex items-center justify-end">
+            <button
+                type="button"
+                onClick={() => setShowTxModal(true)}
+                className="rounded border border-indigo-500 px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950"
+            >
+                + Transaction
+            </button>
+        </div>
+    );
+
+    return (
+        <>
+            <Head title={`${journalFile.name} — Transactions`} />
+            <JournalPageHeader
+                journalFile={journalFile}
+                active="transactions"
+                actions={actions}
+                ok={ok}
+                stderr={stderr}
+            />
+
+            <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100">
+                <div className="mx-auto max-w-5xl px-6 py-8">
+                    <h1 className="mb-6 text-3xl font-semibold">Transactions</h1>
+
+                    <div className="mb-6">
+                        <div className="flex flex-wrap items-center gap-3">
+                            <label className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                                From
+                            </label>
+                            <input
+                                key={"from-" + fromGuard.inputKey}
+                                type="date"
+                                value={fromGuard.value}
+                                {...fromGuard.inputProps}
+                                onKeyDown={(e) => {
+                                    fromGuard.inputProps.onKeyDown(e);
+                                    if (e.key === "Enter") applyFilter();
+                                }}
+                                className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                            />
+                            <label className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                                To
+                            </label>
+                            <input
+                                key={"to-" + toGuard.inputKey}
+                                type="date"
+                                value={toGuard.value}
+                                {...toGuard.inputProps}
+                                onKeyDown={(e) => {
+                                    toGuard.inputProps.onKeyDown(e);
+                                    if (e.key === "Enter") applyFilter();
+                                }}
+                                className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                            />
+                            <input
+                                type="text"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === "Enter") applyFilter(); }}
+                                placeholder="Search description…"
+                                className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 placeholder:text-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-500"
+                            />
+                            <button
+                                onClick={applyFilter}
+                                disabled={applyDisabled}
+                                className="rounded bg-indigo-600 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+                            >
+                                Apply
+                            </button>
+                            {hasFilters && (
+                                <button
+                                    onClick={clearFilter}
+                                    className="text-xs text-gray-500 underline transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                                >
+                                    Clear
+                                </button>
+                            )}
+                        </div>
+                        <div className="mt-1.5 min-h-[1.5rem]">
+                            {dateWarning ? (
+                                <WarningPill>{dateWarning} Showing unfiltered results.</WarningPill>
+                            ) : anyCleared ? (
+                                <WarningPill>Invalid or incomplete date. Please enter a valid date.</WarningPill>
+                            ) : rangeInvalid ? (
+                                <WarningPill>From date must be on or before To date.</WarningPill>
+                            ) : null}
+                        </div>
+                    </div>
+
+                    {transactions.length === 0 ? (
+                        <p className="py-12 text-center text-sm text-gray-400 dark:text-gray-500">
+                            No transactions found.
+                        </p>
+                    ) : (
+                        <div className="overflow-x-auto rounded border border-gray-200 dark:border-gray-700">
+                            <table className="w-full text-left text-sm">
+                                <thead className="border-b border-gray-200 bg-gray-100 dark:border-gray-700 dark:bg-gray-800">
+                                    <tr>
+                                        <th className="whitespace-nowrap px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400">Date</th>
+                                        <th className="px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400">Description</th>
+                                        <th className="px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400">Postings</th>
+                                        <th className="w-16 px-4 py-2"></th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                                    {transactions.map((txn) => (
+                                        <tr key={txn.txId} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                                            <td className="whitespace-nowrap px-4 py-2 tabular-nums text-gray-900 dark:text-gray-100">
+                                                {txn.date}
+                                            </td>
+                                            <td className="px-4 py-2 text-gray-900 dark:text-gray-100">
+                                                {txn.description || (
+                                                    <span className="italic text-gray-400 dark:text-gray-500">No description</span>
+                                                )}
+                                            </td>
+                                            <td className="px-4 py-2">
+                                                <div className="flex flex-col gap-0.5">
+                                                    {txn.postings.map((p, i) => (
+                                                        <span key={i} className="text-xs text-gray-600 dark:text-gray-400">
+                                                            <span className="font-medium text-gray-700 dark:text-gray-300">{p.account}</span>
+                                                            {" "}
+                                                            <span className="tabular-nums">{p.amount}</span>
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-2 text-right">
+                                                {/* Actions placeholder for future Edit/Delete */}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {showTxModal && (
+                <NewTransactionModal
+                    journalId={journalFile.id}
+                    accounts={accounts}
+                    commodity={commodity}
+                    reloadProps={["transactions", "ok", "stderr", "accounts", "commodity"]}
+                    onClose={() => setShowTxModal(false)}
+                />
+            )}
+        </>
+    );
+}

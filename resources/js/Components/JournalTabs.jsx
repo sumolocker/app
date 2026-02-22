@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 
 const TABS = [
     { key: 'editor',       label: 'Editor',        routeName: 'journals.show' },
+    { key: 'transactions', label: 'Transactions',   routeName: 'journals.transactions' },
     { key: 'balancesheet', label: 'Balance Sheet',  routeName: 'journals.balancesheet' },
     { key: 'profitloss',   label: 'Profit & Loss',  routeName: 'journals.profitloss' },
     { key: 'accounts',     label: 'Accounts',       routeName: 'journals.accounts' },

@@ -22,8 +22,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('journals/{journal}/accounts/rename', [JournalController::class, 'renameAccount'])
         ->name('journals.accounts.rename');
 
+    Route::get('journals/{journal}/transactions', [JournalController::class, 'transactions'])
+        ->name('journals.transactions');
     Route::post('journals/{journal}/transactions', [JournalController::class, 'storeTransaction'])
         ->name('journals.transactions.store');
+    Route::patch('journals/{journal}/transactions/{txId}', [JournalController::class, 'updateTransaction'])
+        ->name('journals.transactions.update');
+    Route::delete('journals/{journal}/transactions/{txId}', [JournalController::class, 'deleteTransaction'])
+        ->name('journals.transactions.delete');
 
     Route::post('journals/import', [JournalController::class, 'importStore'])
         ->name('journals.import');

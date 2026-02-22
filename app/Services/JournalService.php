@@ -402,6 +402,30 @@ class JournalService
     }
 
     /**
+     * List transactions using hledger print, with optional date/text filters.
+     *
+     * @return array{ok: bool, transactions: list<array>, stderr: string}
+     */
+    public function listTransactions(JournalFile $journalFile, ?string $from = null, ?string $to = null, ?string $q = null): array
+    {
+        $this->assertPathSafe($journalFile->encrypted_path);
+
+        $begin = $from;
+        $end = null;
+
+        if ($to !== null) {
+            $parsed = Carbon::createFromFormat('Y-m-d', $to);
+            $end = $parsed ? $parsed->addDay()->format('Y-m-d') : null;
+        }
+
+        $result = $this->withTempPlaintext($journalFile, function (string $tmpPath) use ($begin, $end, $q) {
+            return $this->hledger->getTransactions($tmpPath, $begin, $end, $q);
+        });
+
+        return $result ?? ['ok' => true, 'transactions' => [], 'stderr' => ''];
+    }
+
+    /**
      * Append a transaction to the journal.
      *
      * Runs under the per-journal lock. Seeds empty journals with defaults.

@@ -1289,4 +1289,90 @@ class JournalTest extends TestCase
             $plain,
         );
     }
+
+    // ── Transactions list ───────────────────────────────────────────
+
+    public function test_transactions_page_loads(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal));
+
+        $response->assertOk();
+
+        $page = $response->original->getData()['page'];
+        $this->assertEquals('Ledger/Transactions', $page['component']);
+        $this->assertArrayHasKey('transactions', $page['props']);
+        $this->assertIsArray($page['props']['transactions']);
+    }
+
+    public function test_transactions_forbidden_for_other_user(): void
+    {
+        $response = $this->actingAs($this->otherUser)
+            ->get(route('journals.transactions', $this->journal));
+
+        $response->assertForbidden();
+    }
+
+    public function test_transactions_date_filter_works(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount liabilities\naccount equity\naccount income\naccount expenses\n"
+            ."account assets:bank\naccount expenses:rent\n\n"
+            ."2026-01-01 Opening\n"
+            ."  assets:bank  1,000.00 GBP\n"
+            ."  equity:opening-balances  -1,000.00 GBP\n\n"
+            ."2026-03-01 Rent\n"
+            ."  expenses:rent  500.00 GBP\n"
+            ."  assets:bank  -500.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal).'?to=2026-01-31');
+        $response->assertOk();
+
+        $props = $response->original->getData()['page']['props'];
+        $txns = $props['transactions'];
+
+        $this->assertCount(1, $txns);
+        $this->assertEquals('2026-01-01', $txns[0]['date']);
+    }
+
+    public function test_transactions_contain_tx_id(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount liabilities\naccount equity\naccount income\naccount expenses\n"
+            ."account assets:bank\naccount expenses:rent\n\n"
+            ."2026-01-01 Opening\n"
+            ."  assets:bank  1,000.00 GBP\n"
+            ."  equity:opening-balances  -1,000.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $storeResponse = $this->actingAs($this->user)
+            ->postJson(route('journals.transactions.store', $this->journal), [
+                'date' => '2026-02-01',
+                'description' => 'Rent',
+                'postings' => [
+                    ['account' => 'expenses:rent', 'amount' => 500],
+                    ['account' => 'assets:bank', 'amount' => -500],
+                ],
+            ]);
+
+        $storeResponse->assertOk();
+        $txId = $storeResponse->json('txId');
+        $this->assertNotNull($txId);
+
+        $listResponse = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal));
+        $listResponse->assertOk();
+
+        $props = $listResponse->original->getData()['page']['props'];
+        $txIds = array_column($props['transactions'], 'txId');
+
+        $this->assertContains($txId, $txIds);
+
+        $txn = collect($props['transactions'])->firstWhere('txId', $txId);
+        $this->assertFalse($txn['synthetic']);
+    }
 }

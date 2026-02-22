@@ -198,6 +198,50 @@ class JournalController extends Controller
         ]);
     }
 
+    public function transactions(Request $request, JournalFile $journal): Response
+    {
+        $this->authorize('view', $journal);
+
+        $rawFrom = $request->query('from');
+        $rawTo = $request->query('to');
+        $from = $this->validateDateParam($rawFrom);
+        $to = $this->validateDateParam($rawTo);
+        $q = is_string($request->query('q')) ? substr($request->query('q'), 0, 100) : null;
+        $dateWarning = (($rawFrom && ! $from) || ($rawTo && ! $to)) ? 'Invalid date ignored.' : null;
+
+        $result = $this->journals->listTransactions($journal, $from, $to, $q);
+        $accountsResult = $this->journals->getAccounts($journal);
+        $balanceResult = $this->journals->getBalances($journal);
+        $commodity = $this->extractCommodityFromBalances($balanceResult['balances']);
+
+        return Inertia::render('Ledger/Transactions', [
+            'journalFile' => $journal->only('id', 'name'),
+            'transactions' => $result['transactions'],
+            'ok' => $result['ok'],
+            'stderr' => $result['stderr'],
+            'accounts' => $accountsResult['accounts'],
+            'commodity' => $commodity,
+            'from' => $from,
+            'to' => $to,
+            'q' => $q,
+            'dateWarning' => $dateWarning,
+        ]);
+    }
+
+    public function updateTransaction(Request $request, JournalFile $journal, string $txId): JsonResponse
+    {
+        $this->authorize('update', $journal);
+
+        return response()->json(['ok' => false, 'message' => 'Not implemented yet.'], 501);
+    }
+
+    public function deleteTransaction(Request $request, JournalFile $journal, string $txId): JsonResponse
+    {
+        $this->authorize('delete', $journal);
+
+        return response()->json(['ok' => false, 'message' => 'Not implemented yet.'], 501);
+    }
+
     public function accounts(JournalFile $journal): Response
     {
         $this->authorize('view', $journal);

@@ -5,7 +5,9 @@ import { PREFIX_ORDER, PREFIX_LABELS } from "@/Utils/accountPrefixes";
 
 const emptyPosting = () => ({ type: "assets", account: "", amount: "" });
 
-export default function NewTransactionModal({ journalId, accounts = [], commodity = "", onClose }) {
+const DEFAULT_RELOAD_PROPS = ["content", "contentHash", "balances", "ok", "stderr", "accounts", "commodity"];
+
+export default function NewTransactionModal({ journalId, accounts = [], commodity = "", onClose, reloadProps }) {
     const today = new Date().toISOString().slice(0, 10);
     const [date, setDate] = useState(today);
     const [description, setDescription] = useState("");
@@ -54,7 +56,7 @@ export default function NewTransactionModal({ journalId, accounts = [], commodit
 
             if (data.ok) {
                 router.reload({
-                    only: ["content", "contentHash", "balances", "ok", "stderr", "accounts", "commodity"],
+                    only: reloadProps ?? DEFAULT_RELOAD_PROPS,
                 });
                 onClose();
             } else {
