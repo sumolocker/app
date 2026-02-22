@@ -12,20 +12,37 @@ class HledgerService
     ];
 
     /**
+     * Run an hledger command and return its result.
+     *
+     * @return array{ok: bool, stdout: string, stderr: string, exitCode: int}
+     */
+    private function runHledger(array $args): array
+    {
+        $process = new Process($args, env: self::LOCALE_ENV);
+        $process->setTimeout(30);
+        $process->run();
+
+        return [
+            'ok' => $process->isSuccessful(),
+            'stdout' => $process->getOutput(),
+            'stderr' => $process->getErrorOutput(),
+            'exitCode' => $process->getExitCode(),
+        ];
+    }
+
+    /**
      * Validate a journal file using `hledger check`.
      *
      * @return array{ok: bool, exitCode: int, stderr: string}
      */
     public function validate(string $path): array
     {
-        $process = new Process(['hledger', '-f', $path, 'check'], env: self::LOCALE_ENV);
-        $process->setTimeout(30);
-        $process->run();
+        $run = $this->runHledger(['hledger', '-f', $path, 'check']);
 
         return [
-            'ok' => $process->isSuccessful(),
-            'exitCode' => $process->getExitCode(),
-            'stderr' => $process->getErrorOutput(),
+            'ok' => $run['ok'],
+            'exitCode' => $run['exitCode'],
+            'stderr' => $run['stderr'],
         ];
     }
 
@@ -36,20 +53,18 @@ class HledgerService
      */
     public function getAccounts(string $path): array
     {
-        $process = new Process(['hledger', '-f', $path, 'accounts'], env: self::LOCALE_ENV);
-        $process->setTimeout(30);
-        $process->run();
+        $run = $this->runHledger(['hledger', '-f', $path, 'accounts']);
 
-        if (! $process->isSuccessful()) {
+        if (! $run['ok']) {
             return [
                 'ok' => false,
                 'accounts' => [],
-                'stderr' => $process->getErrorOutput(),
+                'stderr' => $run['stderr'],
             ];
         }
 
         $lines = array_filter(
-            array_map('trim', explode("\n", $process->getOutput())),
+            array_map('trim', explode("\n", $run['stdout'])),
             fn (string $line) => $line !== '',
         );
 
@@ -86,15 +101,13 @@ class HledgerService
      */
     private function parseJsonBalances(string $path): ?array
     {
-        $process = new Process(['hledger', '-f', $path, 'balance', '--output-format=json'], env: self::LOCALE_ENV);
-        $process->setTimeout(30);
-        $process->run();
+        $run = $this->runHledger(['hledger', '-f', $path, 'balance', '--output-format=json']);
 
-        if (! $process->isSuccessful()) {
+        if (! $run['ok']) {
             return null;
         }
 
-        $decoded = json_decode($process->getOutput(), true);
+        $decoded = json_decode($run['stdout'], true);
         if (! is_array($decoded)) {
             return null;
         }
@@ -295,15 +308,13 @@ class HledgerService
 
     private function parseCompoundJson(string $command, string $path, array $titleMap, array $dateArgs = []): ?array
     {
-        $process = new Process(['hledger', '-f', $path, $command, ...$dateArgs, '-O', 'json'], env: self::LOCALE_ENV);
-        $process->setTimeout(30);
-        $process->run();
+        $run = $this->runHledger(['hledger', '-f', $path, $command, ...$dateArgs, '-O', 'json']);
 
-        if (! $process->isSuccessful()) {
+        if (! $run['ok']) {
             return null;
         }
 
-        $decoded = json_decode($process->getOutput(), true);
+        $decoded = json_decode($run['stdout'], true);
 
         if (! is_array($decoded) || ! isset($decoded['cbrSubreports']) || ! is_array($decoded['cbrSubreports'])) {
             return null;
@@ -372,15 +383,13 @@ class HledgerService
 
     private function parseCompoundCsv(string $command, string $path, array $titleMap, array $dateArgs = []): array
     {
-        $process = new Process(['hledger', '-f', $path, $command, ...$dateArgs, '-O', 'csv'], env: self::LOCALE_ENV);
-        $process->setTimeout(30);
-        $process->run();
+        $run = $this->runHledger(['hledger', '-f', $path, $command, ...$dateArgs, '-O', 'csv']);
 
-        if (! $process->isSuccessful()) {
-            return $this->emptyReport($process->getErrorOutput());
+        if (! $run['ok']) {
+            return $this->emptyReport($run['stderr']);
         }
 
-        $lines = self::parseCsvString($process->getOutput());
+        $lines = self::parseCsvString($run['stdout']);
         $sections = [];
         $current = null;
         $netTotal = '';
@@ -571,19 +580,17 @@ class HledgerService
      */
     private function parseCsvBalances(string $path): array
     {
-        $process = new Process(['hledger', '-f', $path, 'balance', '--output-format=csv'], env: self::LOCALE_ENV);
-        $process->setTimeout(30);
-        $process->run();
+        $run = $this->runHledger(['hledger', '-f', $path, 'balance', '--output-format=csv']);
 
-        if (! $process->isSuccessful()) {
+        if (! $run['ok']) {
             return [
                 'ok' => false,
                 'balances' => [],
-                'stderr' => $process->getErrorOutput(),
+                'stderr' => $run['stderr'],
             ];
         }
 
-        $output = $process->getOutput();
+        $output = $run['stdout'];
         $lines = self::parseCsvString($output);
         $result = [];
         $headers = null;
