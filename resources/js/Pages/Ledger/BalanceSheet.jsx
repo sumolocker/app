@@ -31,18 +31,20 @@ export default function BalanceSheet({
 
     function applyFilter() {
         const params = guard.value ? { as_of: guard.value } : {};
-        router.get(
-            route("journals.balancesheet", journalFile.id),
-            params,
-            { preserveState: true },
-        );
+        router.get(route("journals.balancesheet", journalFile.id), params, {
+            preserveState: true,
+        });
     }
 
     function clearFilter() {
         guard.reset();
-        router.get(route("journals.balancesheet", journalFile.id), {}, {
-            preserveState: true,
-        });
+        router.get(
+            route("journals.balancesheet", journalFile.id),
+            {},
+            {
+                preserveState: true,
+            },
+        );
     }
 
     return (
@@ -104,9 +106,14 @@ export default function BalanceSheet({
                         </div>
                         <div className="mt-1.5 min-h-[1.5rem]">
                             {dateWarning ? (
-                                <WarningPill>{dateWarning} Showing unfiltered results.</WarningPill>
+                                <WarningPill>
+                                    {dateWarning} Showing unfiltered results.
+                                </WarningPill>
                             ) : guard.cleared ? (
-                                <WarningPill>Invalid or incomplete date. Please enter a valid date.</WarningPill>
+                                <WarningPill>
+                                    Invalid or incomplete date. Please enter a
+                                    valid date.
+                                </WarningPill>
                             ) : null}
                         </div>
                     </div>
@@ -120,11 +127,12 @@ export default function BalanceSheet({
                             <span>Check</span>
                             {Math.abs(checkValue) < 0.015 ? (
                                 <span className="text-green-600 dark:text-green-400">
-                                    Balanced ✅
+                                    Balanced
                                 </span>
                             ) : (
                                 <span className="tabular-nums text-yellow-600 dark:text-yellow-400">
-                                    Out of balance: {checkValue.toFixed(2)} {commodity}
+                                    Out of balance: {checkValue.toFixed(2)}{" "}
+                                    {commodity}
                                 </span>
                             )}
                         </div>
