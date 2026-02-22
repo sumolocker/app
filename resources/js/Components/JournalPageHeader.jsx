@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import JournalTabs from '@/Components/JournalTabs';
+import ThemeToggle from '@/Components/ThemeToggle';
 
 export default function JournalPageHeader({ journalFile, active, actions, ok, stderr }) {
     return (
@@ -20,6 +21,7 @@ export default function JournalPageHeader({ journalFile, active, actions, ok, st
                     <div className="w-[7.5rem]">
                         {actions}
                     </div>
+                    <ThemeToggle />
                 </div>
             </div>
 

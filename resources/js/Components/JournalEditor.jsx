@@ -173,6 +173,7 @@ const editorLayout = EditorView.theme(
             fontSize: "13px",
             fontFamily:
                 '"JetBrains Mono", "Fira Code", "Cascadia Code", monospace',
+            backgroundColor: "#172034 !important",
         },
         ".cm-content": { padding: "8px 0" },
         ".cm-line": { padding: "0 12px" },
