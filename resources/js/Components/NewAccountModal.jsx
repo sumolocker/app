@@ -11,7 +11,9 @@ const TYPE_LABELS = {
     expenses: 'Expenses',
 };
 
-export default function NewAccountModal({ journalId, onClose }) {
+const DEFAULT_RELOAD_PROPS = ['accounts', 'ok', 'stderr'];
+
+export default function NewAccountModal({ journalId, onClose, reloadProps }) {
     const [type, setType] = useState('assets');
     const [path, setPath] = useState('');
     const [submitting, setSubmitting] = useState(false);
@@ -41,7 +43,7 @@ export default function NewAccountModal({ journalId, onClose }) {
                     return;
                 }
 
-                router.reload({ only: ['accounts', 'ok', 'stderr'] });
+                router.reload({ only: reloadProps ?? DEFAULT_RELOAD_PROPS });
                 onClose();
             })
             .catch((err) => {

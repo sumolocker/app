@@ -49,9 +49,9 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
             />
 
             <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100">
-                <div className="mx-auto max-w-4xl px-6 py-8">
+                <div className="mx-auto max-w-5xl px-6 py-8">
                     <div className="mb-6 flex items-center justify-between">
-                        <h1 className="text-lg font-semibold">Accounts</h1>
+                        <h1 className="text-3xl font-semibold">Accounts</h1>
                         <button
                             onClick={() => setModalOpen(true)}
                             className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500"

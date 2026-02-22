@@ -5,6 +5,7 @@ import BalancePanel from "@/Components/BalancePanel";
 import JournalPageHeader from "@/Components/JournalPageHeader";
 import Modal from "@/Components/Modal";
 import NewTransactionModal from "@/Components/NewTransactionModal";
+import NewAccountModal from "@/Components/NewAccountModal";
 import { copyToClipboard } from "@/Utils/clipboard";
 
 function FlashBanner({ message, onDismiss }) {
@@ -53,8 +54,11 @@ export default function Show({
     const [conflict, setConflict] = useState(false);
     const [copied, setCopied] = useState(false);
     const [showTxModal, setShowTxModal] = useState(false);
+    const [showAcctModal, setShowAcctModal] = useState(false);
     const [dirty, setDirty] = useState(false);
-    const [confirmTx, setConfirmTx] = useState(false);
+    const [pendingAction, setPendingAction] = useState(null);
+    const [toolsOpen, setToolsOpen] = useState(false);
+    const toolsRef = useRef(null);
     const syncing = useRef(false);
 
     useEffect(() => {
@@ -62,6 +66,24 @@ export default function Show({
         const timer = setTimeout(() => setFlashMsg(null), 5000);
         return () => clearTimeout(timer);
     }, [flashMsg]);
+
+    useEffect(() => {
+        if (!toolsOpen) return;
+        function handleClick(e) {
+            if (toolsRef.current && !toolsRef.current.contains(e.target)) setToolsOpen(false);
+        }
+        document.addEventListener("mousedown", handleClick);
+        return () => document.removeEventListener("mousedown", handleClick);
+    }, [toolsOpen]);
+
+    function guardedOpen(openFn) {
+        setToolsOpen(false);
+        if (dirty) {
+            setPendingAction(() => openFn);
+        } else {
+            openFn();
+        }
+    }
 
     useEffect(() => {
         syncing.current = true;
@@ -120,12 +142,7 @@ export default function Show({
     }
 
     const saveActions = (
-        <div className="flex items-center justify-end gap-3 whitespace-nowrap">
-            <span
-                className={`text-xs text-green-600 dark:text-green-400 transition-opacity ${saved ? "opacity-100" : "opacity-0"}`}
-            >
-                Saved
-            </span>
+        <div className="flex items-center gap-3 whitespace-nowrap">
             <button
                 onClick={handleSave}
                 disabled={saving}
@@ -133,13 +150,36 @@ export default function Show({
             >
                 {saving ? "Saving…" : "Save"}
             </button>
-            <button
-                type="button"
-                onClick={() => dirty ? setConfirmTx(true) : setShowTxModal(true)}
-                className="rounded border border-indigo-500 px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950"
-            >
-                + Transaction
-            </button>
+            <div className="relative" ref={toolsRef}>
+                <button
+                    type="button"
+                    onClick={() => setToolsOpen((o) => !o)}
+                    className="rounded border border-indigo-500 px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950"
+                >
+                    Tools ▾
+                </button>
+                {toolsOpen && (
+                    <div className="absolute left-0 z-50 mt-1 w-44 rounded border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
+                        <button
+                            type="button"
+                            onClick={() => guardedOpen(() => setShowTxModal(true))}
+                            className="block w-full px-4 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                        >
+                            + Transaction
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => guardedOpen(() => setShowAcctModal(true))}
+                            className="block w-full px-4 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                        >
+                            + Account
+                        </button>
+                    </div>
+                )}
+            </div>
+            {saved && (
+                <span className="text-xs text-green-600 dark:text-green-400">Saved</span>
+            )}
         </div>
     );
 
@@ -149,7 +189,6 @@ export default function Show({
             <JournalPageHeader
                 journalFile={journalFile}
                 active="editor"
-                actions={saveActions}
             />
 
             {flashMsg && (
@@ -163,8 +202,13 @@ export default function Show({
                     <BalancePanel balances={balances} error={balanceError} />
                 </div>
 
-                <div className="flex-1 overflow-hidden bg-[#eff1f5] dark:bg-[#172034]">
-                    <JournalEditor content={content} onChange={handleChange} />
+                <div className="flex flex-1 flex-col overflow-hidden bg-[#eff1f5] dark:bg-[#172034]">
+                    <div className="flex items-center gap-3 border-b border-gray-200 bg-[#e6e9ef] py-1.5 pl-3 pr-3 dark:border-gray-700 dark:bg-[#111827]">
+                        {saveActions}
+                    </div>
+                    <div className="flex-1 overflow-hidden">
+                        <JournalEditor content={content} onChange={handleChange} />
+                    </div>
                 </div>
             </div>
 
@@ -191,21 +235,21 @@ export default function Show({
                 </div>
             </Modal>
 
-            <Modal show={confirmTx} maxWidth="sm" panelClassName="border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+            <Modal show={!!pendingAction} maxWidth="sm" panelClassName="border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
                 <div className="p-6">
                     <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Unsaved changes</h2>
                     <p className="mb-4 text-xs text-gray-600 dark:text-gray-400">
-                        You have unsaved edits. Creating a transaction will refresh the journal and overwrite your unsaved text.
+                        You have unsaved edits. This action will refresh the journal and overwrite your unsaved text.
                     </p>
                     <div className="flex items-center justify-end gap-2">
                         <button
-                            onClick={() => setConfirmTx(false)}
+                            onClick={() => setPendingAction(null)}
                             className="rounded px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
                         >
                             Cancel
                         </button>
                         <button
-                            onClick={() => { setConfirmTx(false); setShowTxModal(true); }}
+                            onClick={() => { const fn = pendingAction; setPendingAction(null); fn(); }}
                             className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500"
                         >
                             Continue
@@ -220,6 +264,14 @@ export default function Show({
                     accounts={accounts}
                     commodity={commodity}
                     onClose={() => setShowTxModal(false)}
+                />
+            )}
+
+            {showAcctModal && (
+                <NewAccountModal
+                    journalId={journalFile.id}
+                    reloadProps={['content', 'contentHash', 'balances', 'ok', 'stderr', 'accounts', 'commodity']}
+                    onClose={() => setShowAcctModal(false)}
                 />
             )}
         </>

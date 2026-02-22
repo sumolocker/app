@@ -11,7 +11,7 @@
 export default function BalancePanel({ balances, error }) {
     return (
         <div className="h-full overflow-auto px-4 py-4">
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400">
+            <h2 className="mb-3 text-lg font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-400">
                 Balances
             </h2>
 
@@ -45,7 +45,7 @@ export default function BalancePanel({ balances, error }) {
                                     key={`${account}-${i}`}
                                     className={
                                         isTotal
-                                            ? "border-t border-gray-200 font-semibold dark:border-gray-600"
+                                            ? "border-t border-gray-200 text-sm font-semibold dark:border-gray-600"
                                             : "hover:bg-gray-50 dark:hover:bg-gray-800/40"
                                     }
                                 >

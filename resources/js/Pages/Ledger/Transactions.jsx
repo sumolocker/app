@@ -66,32 +66,28 @@ export default function Transactions({
 
     const hasFilters = from || to || q;
 
-    const actions = (
-        <div className="flex items-center justify-end">
-            <button
-                type="button"
-                onClick={() => setShowTxModal(true)}
-                className="rounded border border-indigo-500 px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950"
-            >
-                + Transaction
-            </button>
-        </div>
-    );
-
     return (
         <>
             <Head title={`${journalFile.name} — Transactions`} />
             <JournalPageHeader
                 journalFile={journalFile}
                 active="transactions"
-                actions={actions}
                 ok={ok}
                 stderr={stderr}
             />
 
             <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100">
                 <div className="mx-auto max-w-5xl px-6 py-8">
-                    <h1 className="mb-6 text-3xl font-semibold">Transactions</h1>
+                    <div className="mb-6 flex items-center justify-between">
+                        <h1 className="text-3xl font-semibold">Transactions</h1>
+                        <button
+                            type="button"
+                            onClick={() => setShowTxModal(true)}
+                            className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500"
+                        >
+                            + Transaction
+                        </button>
+                    </div>
 
                     <div className="mb-6">
                         <div className="flex flex-wrap items-center gap-3">

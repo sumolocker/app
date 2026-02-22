@@ -6,21 +6,25 @@ export default function JournalPageHeader({ journalFile, active, actions, ok, st
     return (
         <>
             <div className="flex h-10 items-center justify-between border-b border-gray-200 bg-white px-4 dark:border-gray-700 dark:bg-gray-900">
-                <div className="flex items-center gap-3">
-                    <Link
-                        href={route('journals.index')}
-                        className="text-sm text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
-                    >
-                        ← Journals
-                    </Link>
-                    <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{journalFile.name}</span>
+                <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3 border-r border-gray-200 pr-4 dark:border-gray-700">
+                        <Link
+                            href={route('journals.index')}
+                            className="text-sm text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                            ← Journals
+                        </Link>
+                        <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{journalFile.name}</span>
+                    </div>
+                    <JournalTabs journalId={journalFile.id} active={active} />
                 </div>
 
                 <div className="flex items-center gap-4">
-                    <JournalTabs journalId={journalFile.id} active={active} />
-                    <div className="min-w-[15rem] shrink-0 text-right">
-                        {actions}
-                    </div>
+                    {actions && (
+                        <div className="shrink-0 text-right">
+                            {actions}
+                        </div>
+                    )}
                     <ThemeToggle />
                 </div>
             </div>
