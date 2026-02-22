@@ -352,17 +352,9 @@ class JournalService
      */
     private function detectCollision(string $plainText, string $old, string $newName): ?string
     {
-        $tmpPath = Storage::path('tmp/'.Str::uuid().'.journal');
-
-        try {
-            file_put_contents($tmpPath, $plainText);
-            chmod($tmpPath, 0600);
-            $existing = $this->hledger->getAccounts($tmpPath);
-        } finally {
-            if (file_exists($tmpPath)) {
-                unlink($tmpPath);
-            }
-        }
+        $existing = $this->withTempFileFromString($plainText, function (string $tmpPath) {
+            return $this->hledger->getAccounts($tmpPath);
+        });
 
         if (! $existing['ok']) {
             return null;
@@ -414,17 +406,9 @@ class JournalService
                 return ['ok' => false, 'stderr' => 'Journal is empty.'];
             }
 
-            // Duplicate check via hledger (uses a temp file under the lock)
-            $tmpPath = Storage::path('tmp/'.Str::uuid().'.journal');
-            try {
-                file_put_contents($tmpPath, $plainText);
-                chmod($tmpPath, 0600);
-                $existing = $this->hledger->getAccounts($tmpPath);
-            } finally {
-                if (file_exists($tmpPath)) {
-                    unlink($tmpPath);
-                }
-            }
+            $existing = $this->withTempFileFromString($plainText, function (string $tmpPath) {
+                return $this->hledger->getAccounts($tmpPath);
+            });
 
             if ($existing['ok'] && in_array($fullName, $existing['accounts'], true)) {
                 return ['ok' => true, 'account' => $fullName, 'message' => 'Already exists'];
@@ -453,10 +437,18 @@ class JournalService
             return null;
         }
 
+        return $this->withTempFileFromString($plainText, $callback);
+    }
+
+    /**
+     * Write a string to a temp file (0600), run a callback with the path, clean up.
+     */
+    private function withTempFileFromString(string $text, callable $callback): mixed
+    {
         $tmpPath = Storage::path('tmp/'.Str::uuid().'.journal');
 
         try {
-            file_put_contents($tmpPath, $plainText);
+            file_put_contents($tmpPath, $text);
             chmod($tmpPath, 0600);
 
             return $callback($tmpPath);
