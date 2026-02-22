@@ -215,7 +215,11 @@ class JournalService
     {
         $netValue = $pl['netTotalValue'];
         $commodity = $pl['netTotalCommodity'];
-        $amountString = number_format($netValue, 2, '.', '').($commodity ? ' '.$commodity : '');
+        $side = $pl['netTotalSide'] ?? 'R';
+        $spaced = $pl['netTotalSpaced'] ?? true;
+        $decimals = $pl['netTotalDecimals'] ?? 2;
+
+        $amountString = $this->hledger->formatScalarAmount($netValue, $commodity, $side, $spaced, $decimals);
 
         foreach ($bs['sections'] as &$section) {
             if ($section['title'] !== 'Equity') {
@@ -231,8 +235,13 @@ class JournalService
             ];
 
             $section['totalValue'] += $netValue;
-            $section['total'] = number_format($section['totalValue'], 2, '.', '')
-                .($section['totalCommodity'] ? ' '.$section['totalCommodity'] : '');
+            $section['total'] = $this->hledger->formatScalarAmount(
+                $section['totalValue'],
+                $section['totalCommodity'],
+                $section['totalSide'] ?? $side,
+                $section['totalSpaced'] ?? $spaced,
+                $section['totalDecimals'] ?? $decimals,
+            );
 
             break;
         }

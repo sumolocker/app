@@ -965,4 +965,81 @@ class JournalTest extends TestCase
             "Failed asserting that '{$haystack}' contains '{$needle}'."
         );
     }
+
+    private function findSectionRow($response, string $sectionTitle, string $accountName): ?array
+    {
+        $props = $response->original->getData()['page']['props'];
+
+        foreach ($props['sections'] ?? [] as $section) {
+            if ($section['title'] !== $sectionTitle) {
+                continue;
+            }
+            foreach ($section['rows'] as $row) {
+                if ($row['account'] === $accountName) {
+                    return $row;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function findSection($response, string $sectionTitle): ?array
+    {
+        $props = $response->original->getData()['page']['props'];
+
+        foreach ($props['sections'] ?? [] as $section) {
+            if ($section['title'] === $sectionTitle) {
+                return $section;
+            }
+        }
+
+        return null;
+    }
+
+    public function test_balance_sheet_retained_earnings_uses_thousands_separator(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2026-01-01 Opening\n"
+            ."  assets:bank  5000.00 GBP\n"
+            ."  equity:opening-balances  -5000.00 GBP\n\n"
+            ."2026-01-15 Large expense\n"
+            ."  expenses:rent  1500.00 GBP\n"
+            ."  assets:bank  -1500.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal));
+        $response->assertOk();
+
+        $row = $this->findSectionRow($response, 'Equity', 'equity:retained-earnings');
+        $this->assertNotNull($row, 'Retained earnings row should exist');
+        $this->assertMatchesRegularExpression('/-?1,500\.00/', $row['amount']);
+
+        $equitySection = $this->findSection($response, 'Equity');
+        $this->assertNotNull($equitySection);
+        $this->assertStringContains(',', $equitySection['total']);
+    }
+
+    public function test_balance_sheet_retained_earnings_respects_left_side_commodity(): void
+    {
+        $content = "; Test\ncommodity £\nD £1,000.00\n\n"
+            ."2026-01-01 Opening\n"
+            ."  assets:bank  £5000.00\n"
+            ."  equity:opening-balances  £-5000.00\n\n"
+            ."2026-01-15 Expense\n"
+            ."  expenses:rent  £1500.00\n"
+            ."  assets:bank  £-1500.00\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal));
+        $response->assertOk();
+
+        $row = $this->findSectionRow($response, 'Equity', 'equity:retained-earnings');
+        $this->assertNotNull($row, 'Retained earnings row should exist');
+        $this->assertStringStartsWith('£', ltrim($row['amount'], '-'));
+    }
 }

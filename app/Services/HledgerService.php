@@ -215,13 +215,13 @@ class HledgerService
         $places = is_int($q['decimalPlaces'] ?? null) ? $q['decimalPlaces'] : 2;
 
         if (isset($q['floatingPoint']) && is_numeric($q['floatingPoint'])) {
-            return number_format((float) $q['floatingPoint'], $places, '.', '');
+            return number_format((float) $q['floatingPoint'], $places, '.', ',');
         }
 
         $mantissa = is_int($q['decimalMantissa'] ?? null) ? $q['decimalMantissa'] : 0;
 
         return $places > 0
-            ? number_format($mantissa / pow(10, $places), $places, '.', '')
+            ? number_format($mantissa / pow(10, $places), $places, '.', ',')
             : (string) $mantissa;
     }
 
@@ -281,6 +281,9 @@ class HledgerService
             'netTotalLabel' => '',
             'netTotalValue' => 0.0,
             'netTotalCommodity' => '',
+            'netTotalSide' => 'R',
+            'netTotalSpaced' => true,
+            'netTotalDecimals' => 2,
             'stderr' => $stderr,
         ];
     }
@@ -363,6 +366,9 @@ class HledgerService
                 'total' => $sectionParsed['amount'],
                 'totalValue' => $sectionParsed['amountValue'],
                 'totalCommodity' => $sectionParsed['commodity'],
+                'totalSide' => $sectionParsed['side'],
+                'totalSpaced' => $sectionParsed['spaced'],
+                'totalDecimals' => $sectionParsed['decimals'],
             ];
         }
 
@@ -377,6 +383,9 @@ class HledgerService
             'netTotalLabel' => $netLabel,
             'netTotalValue' => $netParsed['amountValue'],
             'netTotalCommodity' => $netParsed['commodity'],
+            'netTotalSide' => $netParsed['side'],
+            'netTotalSpaced' => $netParsed['spaced'],
+            'netTotalDecimals' => $netParsed['decimals'],
             'stderr' => '',
         ];
     }
@@ -441,6 +450,9 @@ class HledgerService
                     'total' => '',
                     'totalValue' => 0.0,
                     'totalCommodity' => '',
+                    'totalSide' => 'R',
+                    'totalSpaced' => true,
+                    'totalDecimals' => 2,
                 ];
 
                 continue;
@@ -469,15 +481,44 @@ class HledgerService
             'netTotalLabel' => $this->inferNetLabel($command),
             'netTotalValue' => $this->parseAmountValue($netTotal),
             'netTotalCommodity' => $this->parseAmountCommodity($netTotal),
+            'netTotalSide' => 'R',
+            'netTotalSpaced' => true,
+            'netTotalDecimals' => 2,
             'stderr' => '',
         ];
     }
 
     /**
-     * Extract formatted amount string, numeric value, and commodity from
-     * an array of hledger amount objects. Uses the first amount only.
+     * Format a scalar numeric amount with commodity, respecting side/spacing/decimals.
+     */
+    public function formatScalarAmount(
+        float $value,
+        string $commodity,
+        string $side = 'R',
+        bool $spaced = true,
+        int $decimals = 2,
+    ): string {
+        $number = number_format($value, $decimals, '.', ',');
+
+        if ($commodity === '') {
+            return $number;
+        }
+
+        $gap = $spaced ? ' ' : '';
+
+        return $side === 'L'
+            ? $commodity.$gap.$number
+            : $number.$gap.$commodity;
+    }
+
+    /**
+     * Extract formatted amount string, numeric value, commodity, and style
+     * metadata from an array of hledger amount objects.
      *
-     * @return array{amount: string, amountValue: float, commodity: string}
+     * Uses the FIRST amount object's style for side/spaced/decimals
+     * (multi-commodity totals are out of scope).
+     *
+     * @return array{amount: string, amountValue: float, commodity: string, side: string, spaced: bool, decimals: int}
      */
     private function extractAmountDetail(array $amounts): array
     {
@@ -485,23 +526,36 @@ class HledgerService
         $first = $amounts[0] ?? null;
 
         if (! is_array($first)) {
-            return ['amount' => $formatted, 'amountValue' => 0.0, 'commodity' => ''];
+            return ['amount' => $formatted, 'amountValue' => 0.0, 'commodity' => '', 'side' => 'R', 'spaced' => true, 'decimals' => 2];
         }
 
         $commodity = is_string($first['acommodity'] ?? null) ? $first['acommodity'] : '';
         $q = $first['aquantity'] ?? null;
         $value = 0.0;
+        $decimals = 2;
 
         if (is_array($q)) {
+            $decimals = is_int($q['decimalPlaces'] ?? null) ? $q['decimalPlaces'] : 2;
+
             if (isset($q['floatingPoint']) && is_numeric($q['floatingPoint'])) {
                 $value = (float) $q['floatingPoint'];
             } elseif (is_int($q['decimalMantissa'] ?? null)) {
-                $places = is_int($q['decimalPlaces'] ?? null) ? $q['decimalPlaces'] : 0;
-                $value = $places > 0 ? $q['decimalMantissa'] / pow(10, $places) : (float) $q['decimalMantissa'];
+                $value = $decimals > 0 ? $q['decimalMantissa'] / pow(10, $decimals) : (float) $q['decimalMantissa'];
             }
         }
 
-        return ['amount' => $formatted, 'amountValue' => $value, 'commodity' => $commodity];
+        $style = is_array($first['astyle'] ?? null) ? $first['astyle'] : [];
+        $side = ($style['ascommodityside'] ?? 'R');
+        $spaced = ! empty($style['ascommodityspaced']);
+
+        return [
+            'amount' => $formatted,
+            'amountValue' => $value,
+            'commodity' => $commodity,
+            'side' => $side,
+            'spaced' => $spaced,
+            'decimals' => $decimals,
+        ];
     }
 
     /**
