@@ -3,14 +3,19 @@
 namespace App\Services;
 
 use App\Services\Hledger\AmountFormatter;
+use App\Services\Hledger\BalancesParser;
 use App\Services\Hledger\HledgerRunner;
 
 class HledgerService
 {
+    private readonly BalancesParser $balancesParser;
+
     public function __construct(
         private readonly HledgerRunner $runner = new HledgerRunner,
         private readonly AmountFormatter $formatter = new AmountFormatter,
-    ) {}
+    ) {
+        $this->balancesParser = new BalancesParser($this->runner, $this->formatter);
+    }
 
     private function runHledger(array $args): array
     {
@@ -74,104 +79,13 @@ class HledgerService
      */
     public function getBalances(string $path): array
     {
-        $balances = $this->parseJsonBalances($path);
+        $balances = $this->balancesParser->parseJson($path);
 
         if ($balances !== null) {
             return ['ok' => true, 'balances' => $balances, 'stderr' => ''];
         }
 
-        return $this->parseCsvBalances($path);
-    }
-
-    /**
-     * @return list<array{account: string, amount: string}>|null null = could not parse
-     */
-    private function parseJsonBalances(string $path): ?array
-    {
-        $run = $this->runHledger(['hledger', '-f', $path, 'balance', '--output-format=json']);
-
-        if (! $run['ok']) {
-            return null;
-        }
-
-        $decoded = json_decode($run['stdout'], true);
-        if (! is_array($decoded)) {
-            return null;
-        }
-
-        return $this->normalizeJson($decoded);
-    }
-
-    /**
-     * Normalize hledger balance JSON into [{account, amount}].
-     *
-     * Known shapes:
-     *   hledger ≥1.30: [rows[], totalAmounts[]]
-     *     row: [fullName, displayName, depth, amounts[]]
-     *     amount: {acommodity, aquantity: {floatingPoint, decimalMantissa, decimalPlaces}, astyle}
-     */
-    private function normalizeJson(array $decoded): ?array
-    {
-        // Top-level must be [rows, totals]
-        if (count($decoded) < 2 || ! is_array($decoded[0])) {
-            return null;
-        }
-
-        [$rows, $totals] = $decoded;
-        $result = [];
-
-        foreach ($rows as $row) {
-            if (! is_array($row)) {
-                return null;
-            }
-
-            $account = $this->extractAccountName($row);
-            $amount = $this->extractAmountString($row);
-
-            if ($account === null) {
-                return null;
-            }
-
-            $result[] = ['account' => $account, 'amount' => $amount];
-        }
-
-        if (is_array($totals) && count($totals) > 0) {
-            $result[] = [
-                'account' => 'Total',
-                'amount' => $this->formatAmountObjects($totals),
-            ];
-        }
-
-        return $result;
-    }
-
-    private function extractAccountName(array $row): ?string
-    {
-        // [fullName, displayName, depth, amounts]
-        $displayName = $row[1] ?? null;
-        if (is_string($displayName) && $displayName !== '') {
-            return $displayName;
-        }
-
-        $fullName = $row[0] ?? null;
-
-        return is_string($fullName) ? $fullName : null;
-    }
-
-    private function extractAmountString(array $row): string
-    {
-        // amounts are at index 3
-        $amounts = $row[3] ?? [];
-
-        return is_array($amounts) ? $this->formatAmountObjects($amounts) : '';
-    }
-
-    /**
-     * Turn an array of hledger amount objects into a human-readable string.
-     */
-    private function formatAmountObjects(array $amounts): string
-    {
-        return $this->formatter->formatAmountObjects($amounts);
+        return $this->balancesParser->parseCsv($path);
     }
 
     // -------------------------------------------------------------------------
@@ -482,27 +396,6 @@ class HledgerService
         };
     }
 
-    /**
-     * Parse a CSV string into an array of rows (each row an array of fields).
-     *
-     * @return list<list<string>>
-     */
-    private static function parseCsvString(string $csv): array
-    {
-        $rows = [];
-        $stream = fopen('php://memory', 'r+');
-        fwrite($stream, $csv);
-        rewind($stream);
-
-        while (($fields = fgetcsv($stream)) !== false) {
-            $rows[] = $fields;
-        }
-
-        fclose($stream);
-
-        return $rows;
-    }
-
     private function parseAmountValue(string $amount): float
     {
         return $this->formatter->parseAmountValue($amount);
@@ -511,55 +404,6 @@ class HledgerService
     private function parseAmountCommodity(string $amount): string
     {
         return $this->formatter->parseAmountCommodity($amount);
-    }
-
-    // -------------------------------------------------------------------------
-    //  Simple balance (existing, unchanged)
-    // -------------------------------------------------------------------------
-
-    /**
-     * Fallback: parse hledger CSV balance output.
-     *
-     * @return array{ok: bool, balances: list<array{account: string, amount: string}>, stderr: string}
-     */
-    private function parseCsvBalances(string $path): array
-    {
-        $run = $this->runHledger(['hledger', '-f', $path, 'balance', '--output-format=csv']);
-
-        if (! $run['ok']) {
-            return [
-                'ok' => false,
-                'balances' => [],
-                'stderr' => $run['stderr'],
-            ];
-        }
-
-        $output = $run['stdout'];
-        $lines = self::parseCsvString($output);
-        $result = [];
-        $headers = null;
-
-        foreach ($lines as $fields) {
-            if ($headers === null) {
-                $headers = $fields;
-
-                continue;
-            }
-
-            $account = trim($fields[0] ?? '');
-            $amount = trim($fields[1] ?? '');
-
-            if ($account === '' && $amount === '') {
-                continue;
-            }
-
-            $result[] = [
-                'account' => $account !== '' ? $account : 'Total',
-                'amount' => $amount,
-            ];
-        }
-
-        return ['ok' => true, 'balances' => $result, 'stderr' => ''];
     }
 
     // -------------------------------------------------------------------------
