@@ -120,7 +120,7 @@ export default function Show({
     }
 
     const saveActions = (
-        <div className="flex items-center gap-3 whitespace-nowrap">
+        <div className="flex items-center justify-end gap-3 whitespace-nowrap">
             <span
                 className={`text-xs text-green-600 dark:text-green-400 transition-opacity ${saved ? "opacity-100" : "opacity-0"}`}
             >

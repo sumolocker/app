@@ -18,7 +18,7 @@ export default function JournalPageHeader({ journalFile, active, actions, ok, st
 
                 <div className="flex items-center gap-4">
                     <JournalTabs journalId={journalFile.id} active={active} />
-                    <div className="shrink-0">
+                    <div className="min-w-[15rem] shrink-0 text-right">
                         {actions}
                     </div>
                     <ThemeToggle />
