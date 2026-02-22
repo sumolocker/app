@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
 
@@ -26,16 +27,14 @@ class AppServiceProvider extends ServiceProvider
 
     private function ensureStorageDirs(): void
     {
-        $dirs = [
+        $fs = new Filesystem;
+
+        foreach ([
             storage_path('app/private/journals'),
             storage_path('app/private/tmp'),
             storage_path('app/locks'),
-        ];
-
-        foreach ($dirs as $dir) {
-            if (! is_dir($dir)) {
-                mkdir($dir, 0700, recursive: false);
-            }
+        ] as $dir) {
+            $fs->ensureDirectoryExists($dir, 0700, true);
         }
     }
 }
