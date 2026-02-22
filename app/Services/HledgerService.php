@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Services\Hledger\AmountFormatter;
 use App\Services\Hledger\HledgerRunner;
 
 class HledgerService
 {
     public function __construct(
         private readonly HledgerRunner $runner = new HledgerRunner,
+        private readonly AmountFormatter $formatter = new AmountFormatter,
     ) {}
 
     private function runHledger(array $args): array
@@ -169,45 +171,7 @@ class HledgerService
      */
     private function formatAmountObjects(array $amounts): string
     {
-        $parts = [];
-
-        foreach ($amounts as $a) {
-            if (! is_array($a)) {
-                continue;
-            }
-
-            $commodity = is_string($a['acommodity'] ?? null) ? $a['acommodity'] : '';
-            $q = $a['aquantity'] ?? null;
-
-            if (! is_array($q)) {
-                continue;
-            }
-
-            $value = $this->formatQuantity($q);
-            $side = $a['astyle']['ascommodityside'] ?? 'L';
-            $space = ! empty($a['astyle']['ascommodityspaced']) ? ' ' : '';
-
-            $parts[] = $side === 'L'
-                ? $commodity.$space.$value
-                : $value.$space.$commodity;
-        }
-
-        return implode(', ', $parts);
-    }
-
-    private function formatQuantity(array $q): string
-    {
-        $places = is_int($q['decimalPlaces'] ?? null) ? $q['decimalPlaces'] : 2;
-
-        if (isset($q['floatingPoint']) && is_numeric($q['floatingPoint'])) {
-            return number_format((float) $q['floatingPoint'], $places, '.', ',');
-        }
-
-        $mantissa = is_int($q['decimalMantissa'] ?? null) ? $q['decimalMantissa'] : 0;
-
-        return $places > 0
-            ? number_format($mantissa / pow(10, $places), $places, '.', ',')
-            : (string) $mantissa;
+        return $this->formatter->formatAmountObjects($amounts);
     }
 
     // -------------------------------------------------------------------------
@@ -483,17 +447,7 @@ class HledgerService
         bool $spaced = true,
         int $decimals = 2,
     ): string {
-        $number = number_format($value, $decimals, '.', ',');
-
-        if ($commodity === '') {
-            return $number;
-        }
-
-        $gap = $spaced ? ' ' : '';
-
-        return $side === 'L'
-            ? $commodity.$gap.$number
-            : $number.$gap.$commodity;
+        return $this->formatter->formatScalarAmount($value, $commodity, $side, $spaced, $decimals);
     }
 
     /**
@@ -507,40 +461,7 @@ class HledgerService
      */
     public function extractAmountDetail(array $amounts): array
     {
-        $formatted = $this->formatAmountObjects($amounts);
-        $first = $amounts[0] ?? null;
-
-        if (! is_array($first)) {
-            return ['amount' => $formatted, 'amountValue' => 0.0, 'commodity' => '', 'side' => 'R', 'spaced' => true, 'decimals' => 2];
-        }
-
-        $commodity = is_string($first['acommodity'] ?? null) ? $first['acommodity'] : '';
-        $q = $first['aquantity'] ?? null;
-        $value = 0.0;
-        $decimals = 2;
-
-        if (is_array($q)) {
-            $decimals = is_int($q['decimalPlaces'] ?? null) ? $q['decimalPlaces'] : 2;
-
-            if (isset($q['floatingPoint']) && is_numeric($q['floatingPoint'])) {
-                $value = (float) $q['floatingPoint'];
-            } elseif (is_int($q['decimalMantissa'] ?? null)) {
-                $value = $decimals > 0 ? $q['decimalMantissa'] / pow(10, $decimals) : (float) $q['decimalMantissa'];
-            }
-        }
-
-        $style = is_array($first['astyle'] ?? null) ? $first['astyle'] : [];
-        $side = ($style['ascommodityside'] ?? 'R');
-        $spaced = ! empty($style['ascommodityspaced']);
-
-        return [
-            'amount' => $formatted,
-            'amountValue' => $value,
-            'commodity' => $commodity,
-            'side' => $side,
-            'spaced' => $spaced,
-            'decimals' => $decimals,
-        ];
+        return $this->formatter->extractAmountDetail($amounts);
     }
 
     /**
@@ -549,9 +470,7 @@ class HledgerService
      */
     private function cleanAccountName(string $name): string
     {
-        $cleaned = preg_replace('/\s+[-\d][\d,.]*\s*[A-Za-z£€$¥]*\s*$/', '', $name);
-
-        return $cleaned !== null ? trim($cleaned) : trim($name);
+        return $this->formatter->cleanAccountName($name);
     }
 
     private function inferNetLabel(string $command): string
@@ -584,28 +503,14 @@ class HledgerService
         return $rows;
     }
 
-    /**
-     * Parse a numeric value from a CSV amount string like "-205993.58 GBP".
-     */
     private function parseAmountValue(string $amount): float
     {
-        if (preg_match('/(-?[\d,]+\.?\d*)/', $amount, $m)) {
-            return (float) str_replace(',', '', $m[1]);
-        }
-
-        return 0.0;
+        return $this->formatter->parseAmountValue($amount);
     }
 
-    /**
-     * Extract the commodity code from a CSV amount string like "-205993.58 GBP".
-     */
     private function parseAmountCommodity(string $amount): string
     {
-        if (preg_match('/[A-Za-z£€$¥]+/', $amount, $m)) {
-            return $m[0];
-        }
-
-        return '';
+        return $this->formatter->parseAmountCommodity($amount);
     }
 
     // -------------------------------------------------------------------------
