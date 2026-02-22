@@ -117,17 +117,16 @@ export default function BalanceSheet({
 
                     <div className="mt-6 border-t border-dashed border-gray-300 pt-3 dark:border-gray-700">
                         <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400">
-                            <span>Check: Assets - (Liabilities + Equity)</span>
-                            <span
-                                className={
-                                    "tabular-nums " +
-                                    (Math.abs(checkValue) < 0.015
-                                        ? "text-green-600 dark:text-green-400"
-                                        : "text-yellow-600 dark:text-yellow-400")
-                                }
-                            >
-                                {checkValue.toFixed(2)} {commodity}
-                            </span>
+                            <span>Check</span>
+                            {Math.abs(checkValue) < 0.015 ? (
+                                <span className="text-green-600 dark:text-green-400">
+                                    Balanced ✅
+                                </span>
+                            ) : (
+                                <span className="tabular-nums text-yellow-600 dark:text-yellow-400">
+                                    Out of balance: {checkValue.toFixed(2)} {commodity}
+                                </span>
+                            )}
                         </div>
                     </div>
                 </div>
