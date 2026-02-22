@@ -6,6 +6,7 @@ use App\Services\Hledger\AmountFormatter;
 use App\Services\Hledger\BalancesParser;
 use App\Services\Hledger\CompoundReportParser;
 use App\Services\Hledger\HledgerRunner;
+use App\Services\Hledger\TransactionsParser;
 
 class HledgerService
 {
@@ -13,12 +14,15 @@ class HledgerService
 
     private readonly CompoundReportParser $compoundParser;
 
+    private readonly TransactionsParser $transactionsParser;
+
     public function __construct(
         private readonly HledgerRunner $runner = new HledgerRunner,
         private readonly AmountFormatter $formatter = new AmountFormatter,
     ) {
         $this->balancesParser = new BalancesParser($this->runner, $this->formatter);
         $this->compoundParser = new CompoundReportParser($this->runner, $this->formatter);
+        $this->transactionsParser = new TransactionsParser($this->runner, $this->formatter);
     }
 
     private function runHledger(array $args): array
@@ -167,10 +171,6 @@ class HledgerService
     }
 
 
-    // -------------------------------------------------------------------------
-    //  Transaction Listing (hledger print)
-    // -------------------------------------------------------------------------
-
     /**
      * List transactions using `hledger print -O json`.
      *
@@ -178,84 +178,6 @@ class HledgerService
      */
     public function getTransactions(string $path, ?string $begin = null, ?string $end = null, ?string $query = null): array
     {
-        $args = ['hledger', '-f', $path, 'print', '-O', 'json'];
-
-        if ($begin !== null) {
-            array_push($args, '--begin', $begin);
-        }
-        if ($end !== null) {
-            array_push($args, '--end', $end);
-        }
-        if ($query !== null && $query !== '') {
-            $args[] = 'desc:'.$query;
-        }
-
-        $run = $this->runHledger($args);
-
-        if (! $run['ok']) {
-            return ['ok' => false, 'transactions' => [], 'stderr' => $run['stderr']];
-        }
-
-        $decoded = json_decode($run['stdout'], true);
-
-        if (! is_array($decoded)) {
-            return ['ok' => false, 'transactions' => [], 'stderr' => 'Failed to parse hledger print output.'];
-        }
-
-        $transactions = [];
-        foreach ($decoded as $t) {
-            if (is_array($t)) {
-                $transactions[] = $this->normalizeTransaction($t);
-            }
-        }
-
-        return ['ok' => true, 'transactions' => $transactions, 'stderr' => ''];
-    }
-
-    /**
-     * Normalize a single hledger print JSON transaction object.
-     *
-     * Reuses extractAmountDetail() for all amount formatting.
-     * Synthetic IDs (prefixed with _) are generated for transactions
-     * without a tx-id comment — display-only, never written back.
-     */
-    private function normalizeTransaction(array $t): array
-    {
-        $hasTxId = false;
-        $txId = null;
-
-        $allComments = ($t['tcomment'] ?? '');
-        foreach ($t['tpostings'] ?? [] as $p) {
-            $allComments .= "\n".($p['pcomment'] ?? '');
-        }
-
-        if (preg_match('/tx-id:\s*(\S+)/', $allComments, $m)) {
-            $txId = $m[1];
-            $hasTxId = true;
-        } else {
-            $txId = '_'.sha1(json_encode($t));
-        }
-
-        $postings = [];
-        foreach ($t['tpostings'] ?? [] as $p) {
-            if (! is_array($p)) {
-                continue;
-            }
-            $detail = $this->extractAmountDetail($p['pamount'] ?? []);
-            $postings[] = [
-                'account' => $p['paccount'] ?? '',
-                'amount' => $detail['amount'],
-                'amountValue' => $detail['amountValue'],
-                'commodity' => $detail['commodity'],
-            ];
-        }
-
-        return [
-            'txId' => $txId,
-            'synthetic' => ! $hasTxId,
-            'date' => $t['tdate'] ?? '',
-            'description' => $t['tdescription'] ?? '',
-            'postings' => $postings,
-        ];
+        return $this->transactionsParser->get($path, $begin, $end, $query);
     }
 }
