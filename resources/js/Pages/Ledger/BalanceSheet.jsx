@@ -28,7 +28,6 @@ export default function BalanceSheet({
         sectionMap["Liabilities"]?.totalCommodity ||
         sectionMap["Equity"]?.totalCommodity ||
         "";
-    const netAssets = assetsVal - liabilitiesVal;
 
     function applyFilter() {
         const params = guard.value ? { as_of: guard.value } : {};
@@ -64,10 +63,10 @@ export default function BalanceSheet({
                         </h1>
                         <div className="text-right">
                             <span className="text-xs uppercase tracking-widest text-gray-500 dark:text-gray-400">
-                                Equity (Net Assets)
+                                Equity
                             </span>
                             <p className="tabular-nums text-xl font-bold text-gray-900 dark:text-gray-50">
-                                {netAssets.toFixed(2)} {commodity}
+                                {sectionMap["Equity"]?.total ?? ""}
                             </p>
                         </div>
                     </div>
