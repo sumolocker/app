@@ -11,10 +11,16 @@ class JournalDefaults
         return <<<JOURNAL
             ; {$safe} - SumoLocker journal
             ; Amounts: 100.00 GBP
-            ; Common top-level accounts (optional): assets:  liabilities:  equity:  income:  expenses:
 
             commodity GBP
             D 1,000.00 GBP
+
+            ; Accounts
+            account assets
+            account liabilities
+            account equity
+            account income
+            account expenses
 
             JOURNAL;
     }

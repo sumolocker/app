@@ -17,6 +17,11 @@ class JournalFile extends Model
         'last_validation_exit_code',
     ];
 
+    protected $hidden = [
+        'encrypted_path',
+        'content_hash',
+    ];
+
     protected $casts = [
         'user_id'           => 'integer',
         'last_validated_at' => 'datetime',

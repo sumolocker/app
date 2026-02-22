@@ -1,9 +1,10 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Head, usePage } from "@inertiajs/react";
 import JournalEditor from "@/Components/JournalEditor";
 import BalancePanel from "@/Components/BalancePanel";
 import JournalPageHeader from "@/Components/JournalPageHeader";
 import Modal from "@/Components/Modal";
+import NewTransactionModal from "@/Components/NewTransactionModal";
 import { copyToClipboard } from "@/Utils/clipboard";
 
 function FlashBanner({ message, onDismiss }) {
@@ -35,6 +36,8 @@ export default function Show({
     balances: initialBalances,
     ok: initialOk,
     stderr: initialStderr,
+    accounts = [],
+    commodity = "",
 }) {
     const flash = usePage().props.flash;
     const [flashMsg, setFlashMsg] = useState(flash?.success ?? null);
@@ -49,6 +52,10 @@ export default function Show({
     const [saved, setSaved] = useState(false);
     const [conflict, setConflict] = useState(false);
     const [copied, setCopied] = useState(false);
+    const [showTxModal, setShowTxModal] = useState(false);
+    const [dirty, setDirty] = useState(false);
+    const [confirmTx, setConfirmTx] = useState(false);
+    const syncing = useRef(false);
 
     useEffect(() => {
         if (!flashMsg) return;
@@ -56,9 +63,22 @@ export default function Show({
         return () => clearTimeout(timer);
     }, [flashMsg]);
 
+    useEffect(() => {
+        syncing.current = true;
+        setContent(initialContent ?? "");
+        setBaseHash(contentHash ?? null);
+        setBalances(initialBalances ?? []);
+        setBalanceError(initialOk === false ? (initialStderr || "Balance fetch failed.") : null);
+        setSaved(false);
+        setError(null);
+        setDirty(false);
+        requestAnimationFrame(() => { syncing.current = false; });
+    }, [initialContent, contentHash, initialBalances, initialOk, initialStderr]);
+
     const handleChange = useCallback((value) => {
         setContent(value);
         setSaved(false);
+        if (!syncing.current) setDirty(true);
     }, []);
 
     async function handleSave() {
@@ -74,9 +94,10 @@ export default function Show({
 
             if (json.ok) {
                 setBalances(json.balances ?? []);
-                setBalanceError(json.stderr ? json.stderr : null);
+                setBalanceError(json.balanceOk === false ? (json.stderr || "Balance fetch failed.") : null);
                 setBaseHash(json.contentHash ?? baseHash);
                 setSaved(true);
+                setDirty(false);
             } else {
                 setError(json.stderr ?? "Unknown error.");
             }
@@ -99,12 +120,19 @@ export default function Show({
     }
 
     const saveActions = (
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 whitespace-nowrap">
             <span
                 className={`text-xs text-green-600 dark:text-green-400 transition-opacity ${saved ? "opacity-100" : "opacity-0"}`}
             >
                 Saved
             </span>
+            <button
+                type="button"
+                onClick={() => dirty ? setConfirmTx(true) : setShowTxModal(true)}
+                className="rounded border border-indigo-500 px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950"
+            >
+                + Transaction
+            </button>
             <button
                 onClick={handleSave}
                 disabled={saving}
@@ -162,6 +190,38 @@ export default function Show({
                     </div>
                 </div>
             </Modal>
+
+            <Modal show={confirmTx} maxWidth="sm" panelClassName="border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+                <div className="p-6">
+                    <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Unsaved changes</h2>
+                    <p className="mb-4 text-xs text-gray-600 dark:text-gray-400">
+                        You have unsaved edits. Creating a transaction will refresh the journal and overwrite your unsaved text.
+                    </p>
+                    <div className="flex items-center justify-end gap-2">
+                        <button
+                            onClick={() => setConfirmTx(false)}
+                            className="rounded px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            onClick={() => { setConfirmTx(false); setShowTxModal(true); }}
+                            className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500"
+                        >
+                            Continue
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+
+            {showTxModal && (
+                <NewTransactionModal
+                    journalId={journalFile.id}
+                    accounts={accounts}
+                    commodity={commodity}
+                    onClose={() => setShowTxModal(false)}
+                />
+            )}
         </>
     );
 }

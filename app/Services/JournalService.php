@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\JournalFile;
+use App\Support\JournalDefaults;
 use App\Support\JournalTextTransformer;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Crypt;
@@ -68,7 +69,7 @@ class JournalService
     /**
      * Acquire the per-journal exclusive flock, run a callback, release.
      */
-    private function withJournalLock(JournalFile $journalFile, callable $callback): array
+    private function withJournalLock(JournalFile $journalFile, callable $callback): mixed
     {
         $lockPath = storage_path('app/locks/'.$journalFile->id.'.lock');
 
@@ -148,16 +149,20 @@ class JournalService
     {
         $this->assertPathSafe($journalFile->encrypted_path);
 
-        if (Storage::exists($journalFile->encrypted_path)) {
-            Storage::delete($journalFile->encrypted_path);
-        }
+        $this->withJournalLock($journalFile, function () use ($journalFile) {
+            if (Storage::exists($journalFile->encrypted_path)) {
+                Storage::delete($journalFile->encrypted_path);
+            }
+
+            $journalFile->delete();
+
+            return [];
+        });
 
         $lockPath = storage_path('app/locks/'.$journalFile->id.'.lock');
         if (file_exists($lockPath)) {
-            unlink($lockPath);
+            @unlink($lockPath);
         }
-
-        $journalFile->delete();
     }
 
     /**
@@ -394,6 +399,53 @@ class JournalService
         }
 
         return null;
+    }
+
+    /**
+     * Append a transaction to the journal.
+     *
+     * Runs under the per-journal lock. Seeds empty journals with defaults.
+     * Validates that all posting accounts exist. Lets hledger enforce balance.
+     *
+     * @param  array{date: string, description: ?string, postings: list<array{account: string, amount: float|string}>}  $tx
+     * @return array{ok: bool, contentHash?: string, stderr?: string}
+     */
+    public function appendTransaction(JournalFile $journalFile, array $tx): array
+    {
+        $this->assertPathSafe($journalFile->encrypted_path);
+
+        return $this->withJournalLock($journalFile, function () use ($journalFile, $tx) {
+            $plainText = $this->read($journalFile);
+
+            if ($plainText === '') {
+                $plainText = JournalDefaults::content($journalFile->name);
+            }
+
+            $style = JournalTextTransformer::parseDDirective($plainText);
+
+            $existing = $this->withTempFileFromString($plainText, function (string $tmpPath) {
+                return $this->hledger->getAccounts($tmpPath);
+            });
+
+            if ($existing['ok']) {
+                foreach ($tx['postings'] as $posting) {
+                    if (! in_array($posting['account'], $existing['accounts'], true)) {
+                        return ['ok' => false, 'stderr' => 'Unknown account: '.$posting['account']];
+                    }
+                }
+            }
+
+            $block = JournalTextTransformer::renderTransaction(
+                $tx,
+                $style['commodity'],
+                $style['side'],
+                $style['spaced'],
+            );
+
+            $modified = rtrim($plainText)."\n\n".$block."\n";
+
+            return $this->commitWrite($journalFile, $modified);
+        });
     }
 
     /**

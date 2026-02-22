@@ -22,6 +22,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('journals/{journal}/accounts/rename', [JournalController::class, 'renameAccount'])
         ->name('journals.accounts.rename');
 
+    Route::post('journals/{journal}/transactions', [JournalController::class, 'storeTransaction'])
+        ->name('journals.transactions.store');
+
     Route::post('journals/import', [JournalController::class, 'importStore'])
         ->name('journals.import');
 

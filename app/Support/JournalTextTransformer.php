@@ -129,4 +129,84 @@ class JournalTextTransformer
 
         return implode("\n", $lines);
     }
+
+    /**
+     * Parse the D directive from journal text to extract commodity style.
+     *
+     * Uses explicit regex matching against the first column-0 `D` line.
+     * Returns commodity name, side (L/R), and spacing from the directive.
+     *
+     * @return array{commodity: string, side: string, spaced: bool}
+     */
+    public static function parseDDirective(string $text): array
+    {
+        $fallback = ['commodity' => '', 'side' => 'R', 'spaced' => true];
+
+        foreach (explode("\n", $text) as $line) {
+            $trimmed = ltrim($line);
+
+            if ($trimmed === '' || str_starts_with($trimmed, ';') || str_starts_with($trimmed, '#')) {
+                continue;
+            }
+
+            if ($line !== $trimmed) {
+                continue;
+            }
+
+            if (! str_starts_with($line, 'D ')) {
+                continue;
+            }
+
+            if (preg_match('/^D\s+([^\d\s]+)(\s*)-?\d[\d,]*(?:\.\d+)?\s*$/', $line, $m)) {
+                return [
+                    'commodity' => $m[1],
+                    'side' => 'L',
+                    'spaced' => strlen($m[2]) > 0,
+                ];
+            }
+
+            if (preg_match('/^D\s+-?\d[\d,]*(?:\.\d+)?\s+([^\d\s]+)\s*$/', $line, $m)) {
+                return [
+                    'commodity' => $m[1],
+                    'side' => 'R',
+                    'spaced' => true,
+                ];
+            }
+
+            return $fallback;
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Render a transaction as hledger journal text.
+     *
+     * @param  array{date: string, description: ?string, postings: list<array{account: string, amount: float|string}>}  $tx
+     * @return string  Plain hledger transaction block (no trailing newline)
+     */
+    public static function renderTransaction(array $tx, string $commodity = '', string $side = 'R', bool $spaced = true): string
+    {
+        $desc = trim($tx['description'] ?? '');
+        $header = $tx['date'].($desc !== '' ? ' '.$desc : '');
+
+        $lines = [$header];
+        $gap = $spaced ? ' ' : '';
+
+        foreach ($tx['postings'] as $posting) {
+            $number = number_format((float) $posting['amount'], 2, '.', ',');
+
+            if ($commodity === '') {
+                $amountStr = $number;
+            } elseif ($side === 'L') {
+                $amountStr = $commodity.$gap.$number;
+            } else {
+                $amountStr = $number.$gap.$commodity;
+            }
+
+            $lines[] = '    '.$posting['account'].'  '.$amountStr;
+        }
+
+        return implode("\n", $lines);
+    }
 }

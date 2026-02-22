@@ -997,6 +997,83 @@ class JournalTest extends TestCase
         return null;
     }
 
+    public function test_append_transaction_success(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount liabilities\naccount equity\naccount income\naccount expenses\n"
+            ."account assets:bank\naccount expenses:rent\n\n"
+            ."2026-01-01 Opening\n"
+            ."  assets:bank  1,000.00 GBP\n"
+            ."  equity:opening-balances  -1,000.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.transactions.store', $this->journal), [
+                'date' => '2026-02-01',
+                'description' => 'Rent payment',
+                'postings' => [
+                    ['account' => 'expenses:rent', 'amount' => 500],
+                    ['account' => 'assets:bank', 'amount' => -500],
+                ],
+            ]);
+
+        $response->assertOk();
+        $response->assertJson(['ok' => true]);
+        $this->assertNotNull($response->json('contentHash'));
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->encrypted_path));
+        $this->assertStringContains('2026-02-01 Rent payment', $plain);
+        $this->assertStringContains('expenses:rent', $plain);
+        $this->assertStringContains('500.00 GBP', $plain);
+    }
+
+    public function test_append_transaction_rejects_unknown_account(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.transactions.store', $this->journal), [
+                'date' => '2026-02-01',
+                'description' => 'Bad account',
+                'postings' => [
+                    ['account' => 'assets:nonexistent', 'amount' => 100],
+                    ['account' => 'expenses:mystery', 'amount' => -100],
+                ],
+            ]);
+
+        $response->assertStatus(422);
+        $response->assertJson(['ok' => false]);
+        $this->assertStringContains('Unknown account', $response->json('stderr'));
+    }
+
+    public function test_append_transaction_unbalanced_rejected_by_hledger(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount liabilities\naccount equity\naccount income\naccount expenses\n"
+            ."account assets:bank\naccount expenses:rent\n\n"
+            ."2026-01-01 Opening\n"
+            ."  assets:bank  1,000.00 GBP\n"
+            ."  equity:opening-balances  -1,000.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $contentBefore = Storage::get($this->journal->encrypted_path);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.transactions.store', $this->journal), [
+                'date' => '2026-02-01',
+                'description' => 'Unbalanced',
+                'postings' => [
+                    ['account' => 'expenses:rent', 'amount' => 500],
+                    ['account' => 'assets:bank', 'amount' => -300],
+                ],
+            ]);
+
+        $response->assertStatus(422);
+        $response->assertJson(['ok' => false]);
+
+        $this->assertEquals($contentBefore, Storage::get($this->journal->encrypted_path));
+    }
+
     public function test_balance_sheet_retained_earnings_uses_thousands_separator(): void
     {
         $this->saveJournalContent(
@@ -1041,5 +1118,134 @@ class JournalTest extends TestCase
         $row = $this->findSectionRow($response, 'Equity', 'equity:retained-earnings');
         $this->assertNotNull($row, 'Retained earnings row should exist');
         $this->assertStringStartsWith('£', ltrim($row['amount'], '-'));
+    }
+
+    // ── Audit: auth enforcement tests ───────────────────────────────
+
+    public function test_destroy_forbidden_for_other_user(): void
+    {
+        $response = $this->actingAs($this->otherUser)
+            ->delete(route('journals.destroy', $this->journal));
+
+        $response->assertForbidden();
+        $this->assertDatabaseHas('journal_files', ['id' => $this->journal->id]);
+    }
+
+    public function test_destroy_requires_authentication(): void
+    {
+        $response = $this->delete(route('journals.destroy', $this->journal));
+
+        $response->assertRedirect('/login');
+        $this->assertDatabaseHas('journal_files', ['id' => $this->journal->id]);
+    }
+
+    public function test_update_forbidden_for_other_user(): void
+    {
+        $response = $this->actingAs($this->otherUser)
+            ->putJson(route('journals.update', $this->journal), [
+                'content' => $this->validContent,
+            ]);
+
+        $response->assertForbidden();
+    }
+
+    public function test_update_requires_authentication(): void
+    {
+        $response = $this->putJson(route('journals.update', $this->journal), [
+            'content' => $this->validContent,
+        ]);
+
+        $response->assertUnauthorized();
+    }
+
+    public function test_store_transaction_forbidden_for_other_user(): void
+    {
+        $response = $this->actingAs($this->otherUser)
+            ->postJson(route('journals.transactions.store', $this->journal), [
+                'date' => '2026-02-01',
+                'description' => 'Test',
+                'postings' => [
+                    ['account' => 'assets:bank', 'amount' => 100],
+                    ['account' => 'expenses:rent', 'amount' => -100],
+                ],
+            ]);
+
+        $response->assertForbidden();
+    }
+
+    public function test_store_transaction_requires_authentication(): void
+    {
+        $response = $this->postJson(route('journals.transactions.store', $this->journal), [
+            'date' => '2026-02-01',
+            'description' => 'Test',
+            'postings' => [
+                ['account' => 'assets:bank', 'amount' => 100],
+                ['account' => 'expenses:rent', 'amount' => -100],
+            ],
+        ]);
+
+        $response->assertUnauthorized();
+    }
+
+    // ── Audit: !include directive rejection ─────────────────────────
+
+    public function test_import_rejects_legacy_bang_include_directive(): void
+    {
+        $content = "!include other.journal\n\ncommodity GBP\n";
+        $file = UploadedFile::fake()->createWithContent('bang.journal', $content);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.import'), [
+                'name' => 'Bang Include',
+                'file' => $file,
+            ]);
+
+        $response->assertStatus(422);
+        $response->assertJson(['ok' => false]);
+        $this->assertStringContains('include', $response->json('stderr'));
+    }
+
+    // ── Audit: stderr does not leak server paths ────────────────────
+
+    public function test_save_error_stderr_does_not_contain_absolute_paths(): void
+    {
+        $badContent = $this->validContent."\n2026-01-01 Bad\n  assets:bank  100 GBP\n";
+
+        $response = $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content' => $badContent,
+            ]);
+
+        $response->assertStatus(422);
+        $stderr = $response->json('stderr') ?? '';
+        $this->assertDoesNotMatchRegularExpression('#/home/|/tmp/|/storage/#', $stderr);
+    }
+
+    // ── Audit: update response includes balanceOk ───────────────────
+
+    public function test_update_response_includes_balance_ok(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content' => $this->validContent,
+            ]);
+
+        $response->assertOk();
+        $this->assertArrayHasKey('balanceOk', $response->json());
+        $this->assertTrue($response->json('balanceOk'));
+    }
+
+    // ── Audit: delete acquires lock (no orphan on concurrent write) ─
+
+    public function test_delete_removes_encrypted_file(): void
+    {
+        $path = $this->journal->encrypted_path;
+        $this->assertTrue(Storage::exists($path));
+
+        $this->actingAs($this->user)
+            ->delete(route('journals.destroy', $this->journal));
+
+        $this->assertFalse(Storage::exists($path));
+        $this->assertDatabaseMissing('journal_files', ['id' => $this->journal->id]);
     }
 }

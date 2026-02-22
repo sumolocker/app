@@ -25,9 +25,17 @@ class HledgerService
         return [
             'ok' => $process->isSuccessful(),
             'stdout' => $process->getOutput(),
-            'stderr' => $process->getErrorOutput(),
+            'stderr' => self::sanitizeStderr($process->getErrorOutput()),
             'exitCode' => $process->getExitCode(),
         ];
+    }
+
+    /**
+     * Strip absolute file paths from stderr to avoid leaking server internals.
+     */
+    private static function sanitizeStderr(string $stderr): string
+    {
+        return preg_replace('#/[^\s:]+\.journal\b#', 'journal', $stderr);
     }
 
     /**

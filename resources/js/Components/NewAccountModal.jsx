@@ -41,8 +41,8 @@ export default function NewAccountModal({ journalId, onClose }) {
                     return;
                 }
 
-                onClose();
                 router.reload({ only: ['accounts', 'ok', 'stderr'] });
+                onClose();
             })
             .catch((err) => {
                 const data = err.response?.data;

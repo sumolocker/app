@@ -29,6 +29,8 @@ class JournalController extends Controller
 
     public function index(): Response
     {
+        $this->authorize('viewAny', JournalFile::class);
+
         $journalFiles = Auth::user()
             ->journalFiles()
             ->orderBy('name')
@@ -82,6 +84,9 @@ class JournalController extends Controller
         $plainText = $this->journals->read($journal);
         $content = $plainText !== '' ? $plainText : JournalDefaults::content($journal->name);
         $balanceResult = $this->journals->getBalances($journal);
+        $accountsResult = $this->journals->getAccounts($journal);
+
+        $commodity = $this->extractCommodityFromBalances($balanceResult['balances']);
 
         return Inertia::render('Ledger/Show', [
             'journalFile' => $journal->only('id', 'name'),
@@ -90,6 +95,8 @@ class JournalController extends Controller
             'balances' => $balanceResult['balances'],
             'ok' => $balanceResult['ok'],
             'stderr' => $balanceResult['stderr'],
+            'accounts' => $accountsResult['accounts'],
+            'commodity' => $commodity,
         ]);
     }
 
@@ -129,6 +136,7 @@ class JournalController extends Controller
         return response()->json([
             'ok' => true,
             'balances' => $balanceResult['balances'],
+            'balanceOk' => $balanceResult['ok'],
             'stderr' => $balanceResult['stderr'],
             'contentHash' => $result['contentHash'],
         ]);
@@ -221,6 +229,33 @@ class JournalController extends Controller
         }
 
         return response()->json($result);
+    }
+
+    public function storeTransaction(Request $request, JournalFile $journal): JsonResponse
+    {
+        $this->authorize('update', $journal);
+
+        $validated = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'postings' => ['required', 'array', 'min:2'],
+            'postings.*.account' => ['required', 'string', 'regex:'.AccountSanitiser::FULL_NAME_PATTERN],
+            'postings.*.amount' => ['required', 'numeric'],
+        ]);
+
+        $result = $this->journals->appendTransaction($journal, $validated);
+
+        if (! $result['ok']) {
+            return response()->json([
+                'ok' => false,
+                'stderr' => $result['stderr'] ?? '',
+            ], 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'contentHash' => $result['contentHash'] ?? null,
+        ]);
     }
 
     public function renameAccount(Request $request, JournalFile $journal): JsonResponse
@@ -393,7 +428,7 @@ class JournalController extends Controller
             ], 422));
         }
 
-        if (preg_match('/^include\s+/m', $content)) {
+        if (preg_match('/^!?include\s+/m', $content)) {
             throw new HttpResponseException(response()->json([
                 'ok' => false,
                 'stderr' => 'Import failed: "include" directives are not allowed. Remove any include lines and try again.',
@@ -401,6 +436,28 @@ class JournalController extends Controller
         }
 
         return $content;
+    }
+
+    /**
+     * Extract commodity symbol from balance rows (Total first, then first non-empty row).
+     */
+    private function extractCommodityFromBalances(array $balances): string
+    {
+        $pattern = '/[A-Za-z\x{00A3}\x{20AC}\x{0024}\x{00A5}]+/u';
+
+        foreach ($balances as $b) {
+            if (($b['account'] ?? '') === 'Total' && preg_match($pattern, $b['amount'] ?? '', $m)) {
+                return $m[0];
+            }
+        }
+
+        foreach ($balances as $b) {
+            if (($b['account'] ?? '') !== 'Total' && preg_match($pattern, $b['amount'] ?? '', $m)) {
+                return $m[0];
+            }
+        }
+
+        return '';
     }
 
     private function extensionRule(): \Closure
