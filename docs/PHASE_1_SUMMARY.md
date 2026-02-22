@@ -12,6 +12,7 @@ Phase 1 (sub-phases 1a through 1e) shipped a non-opinionated, hledger-powered do
 - **Account rename** — Leaf-only rename with full subtree prefix rewrite. Live preview with impact counts.
 - **Import new journal** — Upload a `.journal`/`.txt`/`.ledger` file to create a new journal. UTF-8 and `include` directive validation. hledger check before commit.
 - **Replace journal** — Overwrite an existing journal's contents via file upload. Requires typing `REPLACE` to confirm. Redirects to editor with a flash banner on success.
+- **Optimistic concurrency** — Editor saves send a `base_hash` (sha256 of the content the editor was opened with). The server compares it to the current `content_hash` inside the per-journal lock. On mismatch, the save is rejected with HTTP 409 and a conflict modal offers "Copy my changes" (clipboard) or "Reload latest". On success the server returns the new `contentHash` so subsequent saves stay in sync. Other write paths (accounts, import, replace) retain their existing lock-based safety and are not affected.
 - **Download** — Plaintext `.journal` export with no-cache headers. Never serves `.enc` files.
 - **Theme toggle** — Light/dark mode via Tailwind `darkMode: 'class'`, persisted in `localStorage`.
 - **CodeMirror highlighting** — Catppuccin Mocha base with custom tags: dates/directives blue, accounts colored by prefix (assets green, liabilities red, equity mauve, income teal, expenses peach), amounts inherit account color, descriptions white, comments italic.
@@ -55,7 +56,7 @@ All journal routes are inside the `auth` + `verified` middleware group.
 
 Owns the encrypted journal lifecycle: read, write, delete, and all operations that modify journal content.
 
-- `read()` / `write()` / `delete()` — decrypt, validate+encrypt+atomic-commit, remove.
+- `read()` / `write()` / `delete()` — decrypt, validate+encrypt+atomic-commit, remove. `write()` accepts an optional `baseHash` for optimistic concurrency (returns conflict without writing if stale). `normalizePlaintext()` is applied in `commitWrite()` before hashing/validation/encryption.
 - `getBalances()` / `getBalanceSheet()` / `getProfitAndLoss()` / `getAccounts()` — decrypt to temp, delegate to HledgerService, clean up.
 - `addAccountDirective()` — atomic read-modify-write under flock.
 - `renameAccount()` / `previewRenameAccount()` — subtree prefix rewrite with collision detection.
@@ -79,7 +80,7 @@ Executes hledger CLI commands and parses output. Never touches encrypted files d
 
 ## Test coverage
 
-49 automated tests (141 assertions) covering: download, save (valid/invalid), account rename (subtree, same-name, preview, forbidden), import (valid, invalid, include, extension, duplicate, unauth), replace (valid, no-confirm, wrong-confirm, include, forbidden, unauth), auth flows, and profile management.
+59 automated tests (171 assertions) covering: download (200, content, forbidden, unauth), editor save (valid, invalid, no-overwrite, without base_hash, invalid base_hash length), optimistic concurrency (stale hash 409, correct hash success), account rename (subtree, same-name, collision, preview, forbidden), import (valid, invalid, include rejected, commented include allowed, extension, mixed-case extension, duplicate, unauth, BOM strip, CRLF normalization), replace (valid, no-confirm, wrong-confirm, include, forbidden, unauth, invalid-no-overwrite), auth flows, and profile management.
 
 ```bash
 php artisan test
