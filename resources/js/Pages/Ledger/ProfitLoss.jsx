@@ -54,7 +54,7 @@ export default function ProfitLoss({
             />
 
             <div className="min-h-screen bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100">
-                <div className="mx-auto max-w-4xl px-6 py-8">
+                <div className="mx-auto max-w-5xl px-6 py-8">
                     <h1 className="mb-6 text-3xl font-semibold">
                         Profit & Loss
                     </h1>
