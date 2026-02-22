@@ -17,26 +17,29 @@ class JournalTest extends TestCase
     use RefreshDatabase;
 
     private User $user;
+
     private User $otherUser;
+
     private JournalFile $journal;
+
     private string $validContent;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->user      = User::factory()->create();
+        $this->user = User::factory()->create();
         $this->otherUser = User::factory()->create();
 
         $this->validContent = JournalDefaults::content('Test Journal');
 
-        $uuid          = Str::uuid()->toString();
-        $encryptedPath = 'journals/' . $this->user->id . '/' . $uuid . '.journal.enc';
+        $uuid = Str::uuid()->toString();
+        $encryptedPath = 'journals/'.$this->user->id.'/'.$uuid.'.journal.enc';
 
-        $this->journal = new JournalFile();
-        $this->journal->id             = $uuid;
-        $this->journal->user_id        = $this->user->id;
-        $this->journal->name           = 'Test Journal';
+        $this->journal = new JournalFile;
+        $this->journal->id = $uuid;
+        $this->journal->user_id = $this->user->id;
+        $this->journal->name = 'Test Journal';
         $this->journal->encrypted_path = $encryptedPath;
         $this->journal->save();
 
@@ -100,7 +103,7 @@ class JournalTest extends TestCase
 
     public function test_invalid_save_returns_422(): void
     {
-        $invalidContent = $this->validContent . "\n2026-01-01 Broken\n  assets:cash  100 GBP\n";
+        $invalidContent = $this->validContent."\n2026-01-01 Broken\n  assets:cash  100 GBP\n";
 
         $response = $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), [
@@ -116,7 +119,7 @@ class JournalTest extends TestCase
     public function test_invalid_save_does_not_overwrite_encrypted_file(): void
     {
         $originalEncrypted = Storage::get($this->journal->encrypted_path);
-        $invalidContent    = $this->validContent . "\n2026-01-01 Broken\n  assets:cash  100 GBP\n";
+        $invalidContent = $this->validContent."\n2026-01-01 Broken\n  assets:cash  100 GBP\n";
 
         $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), [
@@ -145,17 +148,17 @@ class JournalTest extends TestCase
         $hashA = hash('sha256', $this->validContent);
 
         $contentB = $this->validContent
-            . "\n2026-03-01 Second edit\n  assets:cash  10.00 GBP\n  equity:opening-balances  -10.00 GBP\n";
+            ."\n2026-03-01 Second edit\n  assets:cash  10.00 GBP\n  equity:opening-balances  -10.00 GBP\n";
 
         $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), ['content' => $contentB]);
 
         $contentC = $this->validContent
-            . "\n2026-03-02 Third edit\n  assets:cash  20.00 GBP\n  equity:opening-balances  -20.00 GBP\n";
+            ."\n2026-03-02 Third edit\n  assets:cash  20.00 GBP\n  equity:opening-balances  -20.00 GBP\n";
 
         $response = $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), [
-                'content'   => $contentC,
+                'content' => $contentC,
                 'base_hash' => $hashA,
             ]);
 
@@ -176,11 +179,11 @@ class JournalTest extends TestCase
         $hashA = hash('sha256', $this->validContent);
 
         $contentB = $this->validContent
-            . "\n2026-03-01 Edit with hash\n  assets:cash  10.00 GBP\n  equity:opening-balances  -10.00 GBP\n";
+            ."\n2026-03-01 Edit with hash\n  assets:cash  10.00 GBP\n  equity:opening-balances  -10.00 GBP\n";
 
         $response = $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), [
-                'content'   => $contentB,
+                'content' => $contentB,
                 'base_hash' => $hashA,
             ]);
 
@@ -202,26 +205,26 @@ class JournalTest extends TestCase
 
     public function test_rename_account_replaces_directive_and_postings(): void
     {
-        $content = $this->validContent . "\n"
-            . "account assets:bank:old-name\n\n"
-            . "2026-01-01 Test\n"
-            . "  assets:bank:old-name  100.00 GBP\n"
-            . "  equity:opening-balances  -100.00 GBP\n";
+        $content = $this->validContent."\n"
+            ."account assets:bank:old-name\n\n"
+            ."2026-01-01 Test\n"
+            ."  assets:bank:old-name  100.00 GBP\n"
+            ."  equity:opening-balances  -100.00 GBP\n";
 
         $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), ['content' => $content]);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.accounts.rename', $this->journal), [
-                'old'     => 'assets:bank:old-name',
+                'old' => 'assets:bank:old-name',
                 'newLeaf' => 'new-name',
             ]);
 
         $response->assertStatus(200);
         $response->assertJson([
-            'ok'                => true,
+            'ok' => true,
             'directivesChanged' => 1,
-            'postingsChanged'   => 1,
+            'postingsChanged' => 1,
         ]);
 
         $plain = $this->actingAs($this->user)
@@ -235,23 +238,23 @@ class JournalTest extends TestCase
 
     public function test_rename_account_subtree_renames_children(): void
     {
-        $content = $this->validContent . "\n"
-            . "account expenses:repairs\n"
-            . "account expenses:repairs:flat\n"
-            . "account expenses:repairs:building\n\n"
-            . "2026-01-01 Fix roof\n"
-            . "  expenses:repairs:building  200.00 GBP\n"
-            . "  assets:cash  -200.00 GBP\n\n"
-            . "2026-01-02 Fix pipe\n"
-            . "  expenses:repairs:flat  50.00 GBP\n"
-            . "  assets:cash  -50.00 GBP\n";
+        $content = $this->validContent."\n"
+            ."account expenses:repairs\n"
+            ."account expenses:repairs:flat\n"
+            ."account expenses:repairs:building\n\n"
+            ."2026-01-01 Fix roof\n"
+            ."  expenses:repairs:building  200.00 GBP\n"
+            ."  assets:cash  -200.00 GBP\n\n"
+            ."2026-01-02 Fix pipe\n"
+            ."  expenses:repairs:flat  50.00 GBP\n"
+            ."  assets:cash  -50.00 GBP\n";
 
         $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), ['content' => $content]);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.accounts.rename', $this->journal), [
-                'old'     => 'expenses:repairs',
+                'old' => 'expenses:repairs',
                 'newLeaf' => 'maintenance',
             ]);
 
@@ -276,7 +279,7 @@ class JournalTest extends TestCase
     {
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.accounts.rename', $this->journal), [
-                'old'     => 'assets:cash',
+                'old' => 'assets:cash',
                 'newLeaf' => 'cash',
             ]);
 
@@ -285,27 +288,27 @@ class JournalTest extends TestCase
 
     public function test_rename_account_preview_returns_counts(): void
     {
-        $content = $this->validContent . "\n"
-            . "account assets:bank:monzo\n\n"
-            . "2026-01-01 Deposit\n"
-            . "  assets:bank:monzo  500.00 GBP\n"
-            . "  income:salary  -500.00 GBP\n";
+        $content = $this->validContent."\n"
+            ."account assets:bank:monzo\n\n"
+            ."2026-01-01 Deposit\n"
+            ."  assets:bank:monzo  500.00 GBP\n"
+            ."  income:salary  -500.00 GBP\n";
 
         $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), ['content' => $content]);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.accounts.rename', $this->journal), [
-                'old'     => 'assets:bank:monzo',
+                'old' => 'assets:bank:monzo',
                 'newLeaf' => 'starling',
                 'preview' => true,
             ]);
 
         $response->assertStatus(200);
         $response->assertJson([
-            'ok'                => true,
+            'ok' => true,
             'directivesChanged' => 1,
-            'postingsChanged'   => 1,
+            'postingsChanged' => 1,
         ]);
     }
 
@@ -313,7 +316,7 @@ class JournalTest extends TestCase
     {
         $response = $this->actingAs($this->otherUser)
             ->postJson(route('journals.accounts.rename', $this->journal), [
-                'old'     => 'assets:cash',
+                'old' => 'assets:cash',
                 'newLeaf' => 'bank',
             ]);
 
@@ -325,7 +328,7 @@ class JournalTest extends TestCase
     public function test_import_valid_journal_creates_and_redirects(): void
     {
         $content = JournalDefaults::content('Imported');
-        $file    = UploadedFile::fake()->createWithContent('test.journal', $content);
+        $file = UploadedFile::fake()->createWithContent('test.journal', $content);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import'), [
@@ -339,7 +342,7 @@ class JournalTest extends TestCase
         $this->assertNotNull($response->json('redirect'));
 
         $this->assertDatabaseHas('journal_files', [
-            'name'    => 'Imported Journal',
+            'name' => 'Imported Journal',
             'user_id' => $this->user->id,
         ]);
     }
@@ -347,7 +350,7 @@ class JournalTest extends TestCase
     public function test_import_invalid_journal_returns_422(): void
     {
         $content = "2026-01-01 Broken\n  assets:cash  100 GBP\n";
-        $file    = UploadedFile::fake()->createWithContent('bad.journal', $content);
+        $file = UploadedFile::fake()->createWithContent('bad.journal', $content);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import'), [
@@ -367,7 +370,7 @@ class JournalTest extends TestCase
     public function test_import_rejects_include_directive(): void
     {
         $content = "include other.journal\n\ncommodity GBP\n";
-        $file    = UploadedFile::fake()->createWithContent('inc.journal', $content);
+        $file = UploadedFile::fake()->createWithContent('inc.journal', $content);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import'), [
@@ -400,7 +403,7 @@ class JournalTest extends TestCase
     public function test_import_rejects_duplicate_name(): void
     {
         $content = JournalDefaults::content('Test Journal');
-        $file    = UploadedFile::fake()->createWithContent('dup.journal', $content);
+        $file = UploadedFile::fake()->createWithContent('dup.journal', $content);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import'), [
@@ -414,7 +417,7 @@ class JournalTest extends TestCase
     public function test_import_requires_authentication(): void
     {
         $content = JournalDefaults::content('Anon');
-        $file    = UploadedFile::fake()->createWithContent('anon.journal', $content);
+        $file = UploadedFile::fake()->createWithContent('anon.journal', $content);
 
         $response = $this->postJson(route('journals.import'), [
             'name' => 'Anon Import',
@@ -428,12 +431,12 @@ class JournalTest extends TestCase
 
     public function test_replace_valid_journal_overwrites_content(): void
     {
-        $newContent = $this->validContent . "\n2026-02-01 Replaced entry\n  assets:cash  50.00 GBP\n  equity:opening-balances  -50.00 GBP\n";
-        $file       = UploadedFile::fake()->createWithContent('replace.journal', $newContent);
+        $newContent = $this->validContent."\n2026-02-01 Replaced entry\n  assets:cash  50.00 GBP\n  equity:opening-balances  -50.00 GBP\n";
+        $file = UploadedFile::fake()->createWithContent('replace.journal', $newContent);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import.replace', $this->journal), [
-                'file'    => $file,
+                'file' => $file,
                 'confirm' => 'REPLACE',
             ]);
 
@@ -466,7 +469,7 @@ class JournalTest extends TestCase
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import.replace', $this->journal), [
-                'file'    => $file,
+                'file' => $file,
                 'confirm' => 'DELETE',
             ]);
 
@@ -476,11 +479,11 @@ class JournalTest extends TestCase
     public function test_replace_rejects_include_directive(): void
     {
         $content = "include other.journal\n\ncommodity GBP\n";
-        $file    = UploadedFile::fake()->createWithContent('inc.journal', $content);
+        $file = UploadedFile::fake()->createWithContent('inc.journal', $content);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import.replace', $this->journal), [
-                'file'    => $file,
+                'file' => $file,
                 'confirm' => 'REPLACE',
             ]);
 
@@ -495,7 +498,7 @@ class JournalTest extends TestCase
 
         $response = $this->actingAs($this->otherUser)
             ->postJson(route('journals.import.replace', $this->journal), [
-                'file'    => $file,
+                'file' => $file,
                 'confirm' => 'REPLACE',
             ]);
 
@@ -507,7 +510,7 @@ class JournalTest extends TestCase
         $file = UploadedFile::fake()->createWithContent('r.journal', $this->validContent);
 
         $response = $this->post(route('journals.import.replace', $this->journal), [
-            'file'    => $file,
+            'file' => $file,
             'confirm' => 'REPLACE',
         ]);
 
@@ -532,7 +535,7 @@ class JournalTest extends TestCase
     {
         $response = $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), [
-                'content'   => $this->validContent,
+                'content' => $this->validContent,
                 'base_hash' => 'tooshort',
             ]);
 
@@ -541,9 +544,9 @@ class JournalTest extends TestCase
 
     public function test_import_strips_utf8_bom(): void
     {
-        $bom     = "\xEF\xBB\xBF";
-        $content = $bom . JournalDefaults::content('BOM Test');
-        $file    = UploadedFile::fake()->createWithContent('bom.journal', $content);
+        $bom = "\xEF\xBB\xBF";
+        $content = $bom.JournalDefaults::content('BOM Test');
+        $file = UploadedFile::fake()->createWithContent('bom.journal', $content);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import'), [
@@ -554,7 +557,7 @@ class JournalTest extends TestCase
         $response->assertStatus(200);
         $response->assertJson(['ok' => true]);
 
-        $journalId  = $response->json('journalId');
+        $journalId = $response->json('journalId');
         $downloaded = $this->actingAs($this->user)
             ->get(route('journals.download', $journalId))
             ->getContent();
@@ -565,7 +568,7 @@ class JournalTest extends TestCase
     public function test_import_allows_commented_include(): void
     {
         $content = JournalDefaults::content('Comment Test')
-            . "\n; include other.journal\n# include another.journal\n";
+            ."\n; include other.journal\n# include another.journal\n";
         $file = UploadedFile::fake()->createWithContent('commented.journal', $content);
 
         $response = $this->actingAs($this->user)
@@ -580,9 +583,9 @@ class JournalTest extends TestCase
 
     public function test_import_normalizes_crlf(): void
     {
-        $lfContent   = JournalDefaults::content('CRLF Test');
+        $lfContent = JournalDefaults::content('CRLF Test');
         $crlfContent = str_replace("\n", "\r\n", $lfContent);
-        $file        = UploadedFile::fake()->createWithContent('crlf.journal', $crlfContent);
+        $file = UploadedFile::fake()->createWithContent('crlf.journal', $crlfContent);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import'), [
@@ -592,7 +595,7 @@ class JournalTest extends TestCase
 
         $response->assertStatus(200);
 
-        $journalId  = $response->json('journalId');
+        $journalId = $response->json('journalId');
         $downloaded = $this->actingAs($this->user)
             ->get(route('journals.download', $journalId))
             ->getContent();
@@ -607,11 +610,11 @@ class JournalTest extends TestCase
             ->getContent();
 
         $badContent = "2026-01-01 Broken\n  assets:cash  100 GBP\n";
-        $file       = UploadedFile::fake()->createWithContent('bad.journal', $badContent);
+        $file = UploadedFile::fake()->createWithContent('bad.journal', $badContent);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import.replace', $this->journal), [
-                'file'    => $file,
+                'file' => $file,
                 'confirm' => 'REPLACE',
             ]);
 
@@ -627,19 +630,19 @@ class JournalTest extends TestCase
 
     public function test_rename_collision_rejected(): void
     {
-        $content = $this->validContent . "\n"
-            . "account assets:bank:old\n"
-            . "account assets:bank:new\n\n"
-            . "2026-01-01 Deposit\n"
-            . "  assets:bank:old  100.00 GBP\n"
-            . "  equity:opening-balances  -100.00 GBP\n";
+        $content = $this->validContent."\n"
+            ."account assets:bank:old\n"
+            ."account assets:bank:new\n\n"
+            ."2026-01-01 Deposit\n"
+            ."  assets:bank:old  100.00 GBP\n"
+            ."  equity:opening-balances  -100.00 GBP\n";
 
         $this->actingAs($this->user)
             ->putJson(route('journals.update', $this->journal), ['content' => $content]);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.accounts.rename', $this->journal), [
-                'old'     => 'assets:bank:old',
+                'old' => 'assets:bank:old',
                 'newLeaf' => 'new',
             ]);
 
@@ -650,7 +653,7 @@ class JournalTest extends TestCase
     public function test_import_accepts_mixed_case_extension(): void
     {
         $content = JournalDefaults::content('Case Test');
-        $file    = UploadedFile::fake()->createWithContent('test.JOURNAL', $content);
+        $file = UploadedFile::fake()->createWithContent('test.JOURNAL', $content);
 
         $response = $this->actingAs($this->user)
             ->postJson(route('journals.import'), [
@@ -662,7 +665,297 @@ class JournalTest extends TestCase
         $response->assertJson(['ok' => true]);
     }
 
+    // ── Date filtering (Balance Sheet / Profit & Loss) ─────────────
+
+    public function test_balance_sheet_as_of_filters_totals(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2026-01-15 Jan deposit\n"
+            ."  assets:bank  100.00 GBP\n"
+            ."  equity:opening-balances  -100.00 GBP\n\n"
+            ."2026-02-15 Feb deposit\n"
+            ."  assets:bank  200.00 GBP\n"
+            ."  equity:opening-balances  -200.00 GBP\n"
+        );
+
+        $filtered = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal).'?as_of=2026-01-31');
+        $filtered->assertOk();
+        $filteredAssets = $this->sectionTotalValue($filtered, 'Assets');
+        $this->assertEqualsWithDelta(100.0, $filteredAssets, 0.01);
+
+        $unfiltered = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal));
+        $unfiltered->assertOk();
+        $unfilteredAssets = $this->sectionTotalValue($unfiltered, 'Assets');
+        $this->assertEqualsWithDelta(300.0, $unfilteredAssets, 0.01);
+    }
+
+    public function test_profit_loss_date_range_filters_net_income(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2025-12-15 Dec expense\n"
+            ."  expenses:misc  50.00 GBP\n"
+            ."  assets:bank  -50.00 GBP\n\n"
+            ."2026-01-15 Jan expense\n"
+            ."  expenses:misc  75.00 GBP\n"
+            ."  assets:bank  -75.00 GBP\n"
+        );
+
+        $filtered = $this->actingAs($this->user)
+            ->get(route('journals.profitloss', $this->journal).'?from=2026-01-01&to=2026-01-31');
+        $filtered->assertOk();
+        $filteredExpenses = $this->sectionTotalValue($filtered, 'Expenses');
+        $this->assertEqualsWithDelta(75.0, $filteredExpenses, 0.01);
+
+        $unfiltered = $this->actingAs($this->user)
+            ->get(route('journals.profitloss', $this->journal));
+        $unfiltered->assertOk();
+        $unfilteredExpenses = $this->sectionTotalValue($unfiltered, 'Expenses');
+        $this->assertEqualsWithDelta(125.0, $unfilteredExpenses, 0.01);
+    }
+
+    public function test_balance_sheet_invalid_date_returns_200_with_warning(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2026-01-15 Deposit\n"
+            ."  assets:bank  100.00 GBP\n"
+            ."  equity:opening-balances  -100.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal).'?as_of=not-a-date');
+        $response->assertOk();
+
+        $props = $response->original->getData()['page']['props'];
+        $this->assertEquals('Invalid date ignored.', $props['dateWarning']);
+        $this->assertNull($props['asOf']);
+
+        $assetsVal = $this->sectionTotalValue($response, 'Assets');
+        $this->assertEqualsWithDelta(100.0, $assetsVal, 0.01);
+    }
+
+    public function test_balance_sheet_impossible_date_ignored(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2026-01-15 Deposit\n"
+            ."  assets:bank  100.00 GBP\n"
+            ."  equity:opening-balances  -100.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal).'?as_of=2026-02-31');
+        $response->assertOk();
+
+        $props = $response->original->getData()['page']['props'];
+        $this->assertEquals('Invalid date ignored.', $props['dateWarning']);
+        $this->assertNull($props['asOf']);
+
+        $assetsVal = $this->sectionTotalValue($response, 'Assets');
+        $this->assertEqualsWithDelta(100.0, $assetsVal, 0.01);
+    }
+
+    public function test_profit_loss_no_filter_returns_all_time(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2025-06-01 Old expense\n"
+            ."  expenses:misc  30.00 GBP\n"
+            ."  assets:bank  -30.00 GBP\n\n"
+            ."2026-03-01 New expense\n"
+            ."  expenses:misc  70.00 GBP\n"
+            ."  assets:bank  -70.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.profitloss', $this->journal));
+        $response->assertOk();
+
+        $expenses = $this->sectionTotalValue($response, 'Expenses');
+        $this->assertEqualsWithDelta(100.0, $expenses, 0.01);
+
+        $props = $response->original->getData()['page']['props'];
+        $this->assertNull($props['from']);
+        $this->assertNull($props['to']);
+        $this->assertNull($props['dateWarning']);
+    }
+
+    public function test_balance_sheet_as_of_is_inclusive(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2026-01-15 On the date\n"
+            ."  assets:bank  100.00 GBP\n"
+            ."  equity:opening-balances  -100.00 GBP\n\n"
+            ."2026-01-16 Day after\n"
+            ."  assets:bank  200.00 GBP\n"
+            ."  equity:opening-balances  -200.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal).'?as_of=2026-01-15');
+        $response->assertOk();
+
+        $assets = $this->sectionTotalValue($response, 'Assets');
+        $this->assertEqualsWithDelta(100.0, $assets, 0.01, 'Txn on as_of date should be included');
+    }
+
+    public function test_profit_loss_to_date_is_inclusive(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2026-01-15 On the date\n"
+            ."  expenses:misc  50.00 GBP\n"
+            ."  assets:bank  -50.00 GBP\n\n"
+            ."2026-01-16 Day after\n"
+            ."  expenses:misc  80.00 GBP\n"
+            ."  assets:bank  -80.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.profitloss', $this->journal).'?from=2026-01-01&to=2026-01-15');
+        $response->assertOk();
+
+        $expenses = $this->sectionTotalValue($response, 'Expenses');
+        $this->assertEqualsWithDelta(50.0, $expenses, 0.01, 'Txn on to date should be included');
+    }
+
+    public function test_profit_loss_from_only_excludes_earlier(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2025-12-01 Early\n"
+            ."  expenses:misc  40.00 GBP\n"
+            ."  assets:bank  -40.00 GBP\n\n"
+            ."2026-02-01 Later\n"
+            ."  expenses:misc  60.00 GBP\n"
+            ."  assets:bank  -60.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.profitloss', $this->journal).'?from=2026-01-01');
+        $response->assertOk();
+
+        $expenses = $this->sectionTotalValue($response, 'Expenses');
+        $this->assertEqualsWithDelta(60.0, $expenses, 0.01, 'Only txns from 2026-01-01 onward');
+    }
+
+    public function test_profit_loss_to_only_excludes_later(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2025-12-01 Early\n"
+            ."  expenses:misc  40.00 GBP\n"
+            ."  assets:bank  -40.00 GBP\n\n"
+            ."2026-02-01 Later\n"
+            ."  expenses:misc  60.00 GBP\n"
+            ."  assets:bank  -60.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.profitloss', $this->journal).'?to=2025-12-31');
+        $response->assertOk();
+
+        $expenses = $this->sectionTotalValue($response, 'Expenses');
+        $this->assertEqualsWithDelta(40.0, $expenses, 0.01, 'Only txns up to 2025-12-31');
+    }
+
+    public function test_balance_sheet_with_as_of_still_balances(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2026-01-10 Deposit\n"
+            ."  assets:bank  500.00 GBP\n"
+            ."  equity:opening-balances  -500.00 GBP\n\n"
+            ."2026-01-20 Expense\n"
+            ."  expenses:rent  200.00 GBP\n"
+            ."  assets:bank  -200.00 GBP\n\n"
+            ."2026-03-01 Future txn\n"
+            ."  assets:bank  1000.00 GBP\n"
+            ."  equity:opening-balances  -1000.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal).'?as_of=2026-01-31');
+        $response->assertOk();
+
+        $assets = $this->sectionTotalValue($response, 'Assets');
+        $liabilities = $this->sectionTotalValue($response, 'Liabilities');
+        $equity = $this->sectionTotalValue($response, 'Equity');
+        $check = $assets - ($liabilities + $equity);
+
+        $this->assertEqualsWithDelta(0.0, $check, 0.02, 'BS should balance with retained-earnings injection under as_of filter');
+    }
+
+    public function test_profit_loss_invalid_impossible_date_returns_warning(): void
+    {
+        $this->saveJournalContent(
+            $this->validContent."\n"
+            ."2026-01-15 Expense\n"
+            ."  expenses:misc  100.00 GBP\n"
+            ."  assets:bank  -100.00 GBP\n"
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.profitloss', $this->journal).'?from=2026-02-31&to=2026-03-15');
+        $response->assertOk();
+
+        $props = $response->original->getData()['page']['props'];
+        $this->assertEquals('Invalid date ignored.', $props['dateWarning']);
+        $this->assertNull($props['from'], 'Impossible from-date should be nulled out');
+        $this->assertEquals('2026-03-15', $props['to'], 'Valid to-date should be preserved');
+    }
+
+    public function test_balance_sheet_multi_commodity_does_not_crash(): void
+    {
+        $content = $this->validContent."\n"
+            ."commodity USD\n\n"
+            ."2026-01-10 GBP deposit\n"
+            ."  assets:bank:gbp  100.00 GBP\n"
+            ."  equity:opening-balances  -100.00 GBP\n\n"
+            ."2026-01-10 USD deposit\n"
+            ."  assets:bank:usd  200.00 USD\n"
+            ."  equity:opening-balances  -200.00 USD\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.balancesheet', $this->journal).'?as_of=2026-01-31');
+        $response->assertOk();
+
+        $props = $response->original->getData()['page']['props'];
+        $this->assertTrue($props['ok']);
+        $this->assertIsArray($props['sections']);
+        $this->assertNotEmpty($props['sections']);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────
+
+    private function saveJournalContent(string $content): void
+    {
+        Storage::put(
+            $this->journal->encrypted_path,
+            Crypt::encryptString($content),
+        );
+    }
+
+    private function sectionTotalValue($response, string $sectionTitle): float
+    {
+        $props = $response->original->getData()['page']['props'];
+        $sections = $props['sections'] ?? [];
+
+        foreach ($sections as $section) {
+            if ($section['title'] === $sectionTitle) {
+                return $section['totalValue'] ?? 0.0;
+            }
+        }
+
+        return 0.0;
+    }
 
     private function assertStringContains(string $needle, ?string $haystack): void
     {

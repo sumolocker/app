@@ -3,7 +3,7 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import ImportJournalModal from '@/Components/ImportJournalModal';
 import ReplaceJournalModal from '@/Components/ReplaceJournalModal';
-import Dropdown from '@/Components/Dropdown';
+import JournalRowActions from '@/Components/JournalRowActions';
 
 export default function Index({ journalFiles }) {
     const [confirmDelete, setConfirmDelete] = useState(null);
@@ -49,26 +49,20 @@ export default function Index({ journalFiles }) {
         setEditError(null);
 
         try {
-            const res = await fetch(route('journals.rename', id), {
-                method: 'PATCH',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content ?? '',
-                    Accept: 'application/json',
-                },
-                body: JSON.stringify({ name: trimmed }),
-            });
+            const { data: json } = await window.axios.patch(
+                route('journals.rename', id),
+                { name: trimmed },
+            );
 
-            const json = await res.json();
-
-            if (res.ok && json.ok) {
+            if (json.ok) {
                 cancelRename();
                 router.reload({ only: ['journalFiles'] });
             } else {
                 setEditError(json.errors?.name?.[0] ?? json.message ?? 'Rename failed.');
             }
         } catch (e) {
-            setEditError(e.message);
+            const resp = e.response?.data;
+            setEditError(resp?.errors?.name?.[0] ?? resp?.message ?? e.message);
         } finally {
             setEditSaving(false);
         }
@@ -103,7 +97,6 @@ export default function Index({ journalFiles }) {
             <div className="py-8">
                 <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
 
-                    {/* Create form */}
                     <form onSubmit={handleCreate} className="mb-8 flex gap-3">
                         <input
                             type="text"
@@ -131,7 +124,6 @@ export default function Index({ journalFiles }) {
                         <p className="mb-4 text-sm text-red-400">{errors.name}</p>
                     )}
 
-                    {/* Journal list */}
                     {journalFiles.length === 0 ? (
                         <p className="text-sm text-gray-500 dark:text-gray-400">
                             No journals yet. Create one above.
@@ -179,58 +171,16 @@ export default function Index({ journalFiles }) {
                                         <div className="flex items-center gap-3">
                                             <StatusDot exitCode={jf.last_validation_exit_code} />
 
-                                            {confirmDelete === jf.id ? (
-                                                <span className="flex items-center gap-2 text-sm">
-                                                    <span className="text-gray-400">Delete?</span>
-                                                    <button
-                                                        onClick={() => handleDelete(jf.id)}
-                                                        className="font-medium text-red-400 hover:underline"
-                                                    >
-                                                        Yes
-                                                    </button>
-                                                    <button
-                                                        onClick={() => setConfirmDelete(null)}
-                                                        className="font-medium text-gray-400 hover:underline"
-                                                    >
-                                                        No
-                                                    </button>
-                                                </span>
-                                            ) : editing !== jf.id && (
-                                                <Dropdown>
-                                                    <Dropdown.Trigger>
-                                                        <button className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200">
-                                                            <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 20 20">
-                                                                <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                                                            </svg>
-                                                        </button>
-                                                    </Dropdown.Trigger>
-                                                    <Dropdown.Content align="right" width="48">
-                                                        <a
-                                                            href={route('journals.download', jf.id)}
-                                                            className="block w-full px-4 py-2 text-start text-sm leading-5 text-gray-700 transition duration-150 ease-in-out hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-                                                        >
-                                                            Download
-                                                        </a>
-                                                        <button
-                                                            onClick={() => startRename(jf)}
-                                                            className="block w-full px-4 py-2 text-start text-sm leading-5 text-gray-700 transition duration-150 ease-in-out hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-                                                        >
-                                                            Rename
-                                                        </button>
-                                                        <button
-                                                            onClick={() => setReplacing(jf)}
-                                                            className="block w-full px-4 py-2 text-start text-sm leading-5 text-red-600 transition duration-150 ease-in-out hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-700"
-                                                        >
-                                                            Replace
-                                                        </button>
-                                                        <button
-                                                            onClick={() => setConfirmDelete(jf.id)}
-                                                            className="block w-full px-4 py-2 text-start text-sm leading-5 text-red-600 transition duration-150 ease-in-out hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-700"
-                                                        >
-                                                            Delete
-                                                        </button>
-                                                    </Dropdown.Content>
-                                                </Dropdown>
+                                            {editing !== jf.id && (
+                                                <JournalRowActions
+                                                    journalFile={jf}
+                                                    confirmingDelete={confirmDelete === jf.id}
+                                                    onStartRename={() => startRename(jf)}
+                                                    onReplace={() => setReplacing(jf)}
+                                                    onConfirmDelete={() => setConfirmDelete(jf.id)}
+                                                    onCancelDelete={() => setConfirmDelete(null)}
+                                                    onDelete={() => handleDelete(jf.id)}
+                                                />
                                             )}
                                         </div>
                                     </div>

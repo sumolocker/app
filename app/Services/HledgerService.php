@@ -7,7 +7,7 @@ use Symfony\Component\Process\Process;
 class HledgerService
 {
     private const LOCALE_ENV = [
-        'LANG'   => 'C.UTF-8',
+        'LANG' => 'C.UTF-8',
         'LC_ALL' => 'C.UTF-8',
     ];
 
@@ -23,9 +23,9 @@ class HledgerService
         $process->run();
 
         return [
-            'ok'       => $process->isSuccessful(),
+            'ok' => $process->isSuccessful(),
             'exitCode' => $process->getExitCode(),
-            'stderr'   => $process->getErrorOutput(),
+            'stderr' => $process->getErrorOutput(),
         ];
     }
 
@@ -42,9 +42,9 @@ class HledgerService
 
         if (! $process->isSuccessful()) {
             return [
-                'ok'       => false,
+                'ok' => false,
                 'accounts' => [],
-                'stderr'   => $process->getErrorOutput(),
+                'stderr' => $process->getErrorOutput(),
             ];
         }
 
@@ -54,9 +54,9 @@ class HledgerService
         );
 
         return [
-            'ok'       => true,
+            'ok' => true,
             'accounts' => array_values($lines),
-            'stderr'   => '',
+            'stderr' => '',
         ];
     }
 
@@ -82,7 +82,7 @@ class HledgerService
     }
 
     /**
-     * @return list<array{account: string, amount: string}>|null  null = could not parse
+     * @return list<array{account: string, amount: string}>|null null = could not parse
      */
     private function parseJsonBalances(string $path): ?array
     {
@@ -126,7 +126,7 @@ class HledgerService
             }
 
             $account = $this->extractAccountName($row);
-            $amount  = $this->extractAmountString($row);
+            $amount = $this->extractAmountString($row);
 
             if ($account === null) {
                 return null;
@@ -138,7 +138,7 @@ class HledgerService
         if (is_array($totals) && count($totals) > 0) {
             $result[] = [
                 'account' => 'Total',
-                'amount'  => $this->formatAmountObjects($totals),
+                'amount' => $this->formatAmountObjects($totals),
             ];
         }
 
@@ -154,6 +154,7 @@ class HledgerService
         }
 
         $fullName = $row[0] ?? null;
+
         return is_string($fullName) ? $fullName : null;
     }
 
@@ -178,19 +179,19 @@ class HledgerService
             }
 
             $commodity = is_string($a['acommodity'] ?? null) ? $a['acommodity'] : '';
-            $q         = $a['aquantity'] ?? null;
+            $q = $a['aquantity'] ?? null;
 
             if (! is_array($q)) {
                 continue;
             }
 
             $value = $this->formatQuantity($q);
-            $side  = $a['astyle']['ascommodityside'] ?? 'L';
+            $side = $a['astyle']['ascommodityside'] ?? 'L';
             $space = ! empty($a['astyle']['ascommodityspaced']) ? ' ' : '';
 
             $parts[] = $side === 'L'
-                ? $commodity . $space . $value
-                : $value . $space . $commodity;
+                ? $commodity.$space.$value
+                : $value.$space.$commodity;
         }
 
         return implode(', ', $parts);
@@ -218,23 +219,39 @@ class HledgerService
     /**
      * Balance Sheet with Equity (3 sections: Assets, Liabilities, Equity).
      *
+     * @param  string  $path  Absolute path to plaintext journal
+     * @param  string|null  $end  Exclusive end date for --end (literal, no transformation)
      * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
      */
-    public function getBalanceSheet(string $path): array
+    public function getBalanceSheet(string $path, ?string $end = null): array
     {
-        return $this->parseCompoundReport('balancesheetequity', $path);
+        $dateArgs = [];
+        if ($end !== null) {
+            $dateArgs = ['--end', $end];
+        }
+
+        return $this->parseCompoundReport('balancesheetequity', $path, dateArgs: $dateArgs);
     }
 
     /**
      * Income Statement (2 sections: Revenues/Income, Expenses).
      *
+     * @param  string  $path  Absolute path to plaintext journal
+     * @param  string|null  $begin  Inclusive begin date for --begin (literal)
+     * @param  string|null  $end  Exclusive end date for --end (literal)
      * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
      */
-    public function getProfitAndLoss(string $path): array
+    public function getProfitAndLoss(string $path, ?string $begin = null, ?string $end = null): array
     {
-        return $this->parseCompoundReport('incomestatement', $path, [
-            'Revenues' => 'Income',
-        ]);
+        $dateArgs = [];
+        if ($begin !== null) {
+            array_push($dateArgs, '--begin', $begin);
+        }
+        if ($end !== null) {
+            array_push($dateArgs, '--end', $end);
+        }
+
+        return $this->parseCompoundReport('incomestatement', $path, titleMap: ['Revenues' => 'Income'], dateArgs: $dateArgs);
     }
 
     /**
@@ -245,13 +262,13 @@ class HledgerService
     public function emptyReport(string $stderr = ''): array
     {
         return [
-            'ok'                => $stderr === '',
-            'sections'          => [],
-            'netTotal'          => '',
-            'netTotalLabel'     => '',
-            'netTotalValue'     => 0.0,
+            'ok' => $stderr === '',
+            'sections' => [],
+            'netTotal' => '',
+            'netTotalLabel' => '',
+            'netTotalValue' => 0.0,
             'netTotalCommodity' => '',
-            'stderr'            => $stderr,
+            'stderr' => $stderr,
         ];
     }
 
@@ -261,20 +278,24 @@ class HledgerService
      *
      * @param  array<string, string>  $titleMap  Rename section titles for the UI (e.g. "Revenues" -> "Income")
      */
-    private function parseCompoundReport(string $command, string $path, array $titleMap = []): array
+    /**
+     * @param  array<string, string>  $titleMap  Rename section titles for the UI
+     * @param  list<string>  $dateArgs  Literal hledger date flags (e.g. ['--begin', '2026-01-01', '--end', '2026-02-01'])
+     */
+    private function parseCompoundReport(string $command, string $path, array $titleMap = [], array $dateArgs = []): array
     {
-        $result = $this->parseCompoundJson($command, $path, $titleMap);
+        $result = $this->parseCompoundJson($command, $path, $titleMap, $dateArgs);
 
         if ($result !== null) {
             return $result;
         }
 
-        return $this->parseCompoundCsv($command, $path, $titleMap);
+        return $this->parseCompoundCsv($command, $path, $titleMap, $dateArgs);
     }
 
-    private function parseCompoundJson(string $command, string $path, array $titleMap): ?array
+    private function parseCompoundJson(string $command, string $path, array $titleMap, array $dateArgs = []): ?array
     {
-        $process = new Process(['hledger', '-f', $path, $command, '-O', 'json'], env: self::LOCALE_ENV);
+        $process = new Process(['hledger', '-f', $path, $command, ...$dateArgs, '-O', 'json'], env: self::LOCALE_ENV);
         $process->setTimeout(30);
         $process->run();
 
@@ -296,8 +317,8 @@ class HledgerService
             }
 
             $rawTitle = is_string($sub[0]) ? $sub[0] : '';
-            $title    = $titleMap[$rawTitle] ?? $rawTitle;
-            $report   = $sub[1] ?? [];
+            $title = $titleMap[$rawTitle] ?? $rawTitle;
+            $report = $sub[1] ?? [];
 
             if (! is_array($report)) {
                 return null;
@@ -311,47 +332,47 @@ class HledgerService
 
                 $account = is_string($prRow['prrName'] ?? null) ? $this->cleanAccountName($prRow['prrName']) : '';
                 $amounts = $prRow['prrTotal'] ?? [];
-                $parsed  = $this->extractAmountDetail(is_array($amounts) ? $amounts : []);
+                $parsed = $this->extractAmountDetail(is_array($amounts) ? $amounts : []);
 
                 $rows[] = [
-                    'account'    => $account,
-                    'amount'     => $parsed['amount'],
+                    'account' => $account,
+                    'amount' => $parsed['amount'],
                     'amountValue' => $parsed['amountValue'],
-                    'commodity'  => $parsed['commodity'],
-                    'depth'      => substr_count($account, ':'),
+                    'commodity' => $parsed['commodity'],
+                    'depth' => substr_count($account, ':'),
                 ];
             }
 
             $sectionTotalAmounts = $report['prTotals']['prrTotal'] ?? [];
-            $sectionParsed       = $this->extractAmountDetail(is_array($sectionTotalAmounts) ? $sectionTotalAmounts : []);
+            $sectionParsed = $this->extractAmountDetail(is_array($sectionTotalAmounts) ? $sectionTotalAmounts : []);
 
             $sections[] = [
-                'title'      => $title,
-                'rows'       => $rows,
-                'total'      => $sectionParsed['amount'],
+                'title' => $title,
+                'rows' => $rows,
+                'total' => $sectionParsed['amount'],
                 'totalValue' => $sectionParsed['amountValue'],
                 'totalCommodity' => $sectionParsed['commodity'],
             ];
         }
 
         $netAmounts = $decoded['cbrTotals']['prrTotal'] ?? [];
-        $netParsed  = $this->extractAmountDetail(is_array($netAmounts) ? $netAmounts : []);
-        $netLabel   = $this->inferNetLabel($command);
+        $netParsed = $this->extractAmountDetail(is_array($netAmounts) ? $netAmounts : []);
+        $netLabel = $this->inferNetLabel($command);
 
         return [
-            'ok'                => true,
-            'sections'          => $sections,
-            'netTotal'          => $netParsed['amount'],
-            'netTotalLabel'     => $netLabel,
-            'netTotalValue'     => $netParsed['amountValue'],
+            'ok' => true,
+            'sections' => $sections,
+            'netTotal' => $netParsed['amount'],
+            'netTotalLabel' => $netLabel,
+            'netTotalValue' => $netParsed['amountValue'],
             'netTotalCommodity' => $netParsed['commodity'],
-            'stderr'            => '',
+            'stderr' => '',
         ];
     }
 
-    private function parseCompoundCsv(string $command, string $path, array $titleMap): array
+    private function parseCompoundCsv(string $command, string $path, array $titleMap, array $dateArgs = []): array
     {
-        $process = new Process(['hledger', '-f', $path, $command, '-O', 'csv'], env: self::LOCALE_ENV);
+        $process = new Process(['hledger', '-f', $path, $command, ...$dateArgs, '-O', 'csv'], env: self::LOCALE_ENV);
         $process->setTimeout(30);
         $process->run();
 
@@ -359,9 +380,9 @@ class HledgerService
             return $this->emptyReport($process->getErrorOutput());
         }
 
-        $lines    = self::parseCsvString($process->getOutput());
+        $lines = self::parseCsvString($process->getOutput());
         $sections = [];
-        $current  = null;
+        $current = null;
         $netTotal = '';
 
         // CSV format observed: title row, header row, then section names as
@@ -377,6 +398,7 @@ class HledgerService
                 // Skip the title row and the "Account","date" header row
                 if ($col0 === 'Account' || str_contains($col0, 'Balance Sheet') || str_contains($col0, 'Income Statement')) {
                     $headerSkipped = true;
+
                     continue;
                 }
                 $headerSkipped = true;
@@ -384,6 +406,7 @@ class HledgerService
 
             if (str_starts_with($col0, 'Net:') || str_starts_with($col0, 'Net')) {
                 $netTotal = $col1 !== '' ? $col1 : $col0;
+
                 continue;
             }
 
@@ -393,6 +416,7 @@ class HledgerService
                     $current['totalValue'] = $this->parseAmountValue($col1);
                     $current['totalCommodity'] = $this->parseAmountCommodity($col1);
                 }
+
                 continue;
             }
 
@@ -401,25 +425,26 @@ class HledgerService
                 if ($current !== null) {
                     $sections[] = $current;
                 }
-                $title   = $titleMap[$col0] ?? $col0;
+                $title = $titleMap[$col0] ?? $col0;
                 $current = [
                     'title' => $title,
-                    'rows'  => [],
+                    'rows' => [],
                     'total' => '',
                     'totalValue' => 0.0,
                     'totalCommodity' => '',
                 ];
+
                 continue;
             }
 
             // Account row
             if ($col0 !== '' && $current !== null) {
                 $current['rows'][] = [
-                    'account'     => $this->cleanAccountName($col0),
-                    'amount'      => $col1,
+                    'account' => $this->cleanAccountName($col0),
+                    'amount' => $col1,
                     'amountValue' => $this->parseAmountValue($col1),
-                    'commodity'   => $this->parseAmountCommodity($col1),
-                    'depth'       => substr_count($col0, ':'),
+                    'commodity' => $this->parseAmountCommodity($col1),
+                    'depth' => substr_count($col0, ':'),
                 ];
             }
         }
@@ -429,13 +454,13 @@ class HledgerService
         }
 
         return [
-            'ok'                => true,
-            'sections'          => $sections,
-            'netTotal'          => $netTotal,
-            'netTotalLabel'     => $this->inferNetLabel($command),
-            'netTotalValue'     => $this->parseAmountValue($netTotal),
+            'ok' => true,
+            'sections' => $sections,
+            'netTotal' => $netTotal,
+            'netTotalLabel' => $this->inferNetLabel($command),
+            'netTotalValue' => $this->parseAmountValue($netTotal),
             'netTotalCommodity' => $this->parseAmountCommodity($netTotal),
-            'stderr'            => '',
+            'stderr' => '',
         ];
     }
 
@@ -448,22 +473,22 @@ class HledgerService
     private function extractAmountDetail(array $amounts): array
     {
         $formatted = $this->formatAmountObjects($amounts);
-        $first     = $amounts[0] ?? null;
+        $first = $amounts[0] ?? null;
 
         if (! is_array($first)) {
             return ['amount' => $formatted, 'amountValue' => 0.0, 'commodity' => ''];
         }
 
         $commodity = is_string($first['acommodity'] ?? null) ? $first['acommodity'] : '';
-        $q         = $first['aquantity'] ?? null;
-        $value     = 0.0;
+        $q = $first['aquantity'] ?? null;
+        $value = 0.0;
 
         if (is_array($q)) {
             if (isset($q['floatingPoint']) && is_numeric($q['floatingPoint'])) {
                 $value = (float) $q['floatingPoint'];
             } elseif (is_int($q['decimalMantissa'] ?? null)) {
                 $places = is_int($q['decimalPlaces'] ?? null) ? $q['decimalPlaces'] : 0;
-                $value  = $places > 0 ? $q['decimalMantissa'] / pow(10, $places) : (float) $q['decimalMantissa'];
+                $value = $places > 0 ? $q['decimalMantissa'] / pow(10, $places) : (float) $q['decimalMantissa'];
             }
         }
 
@@ -497,7 +522,7 @@ class HledgerService
      */
     private static function parseCsvString(string $csv): array
     {
-        $rows   = [];
+        $rows = [];
         $stream = fopen('php://memory', 'r+');
         fwrite($stream, $csv);
         rewind($stream);
@@ -552,25 +577,26 @@ class HledgerService
 
         if (! $process->isSuccessful()) {
             return [
-                'ok'       => false,
+                'ok' => false,
                 'balances' => [],
-                'stderr'   => $process->getErrorOutput(),
+                'stderr' => $process->getErrorOutput(),
             ];
         }
 
-        $output  = $process->getOutput();
-        $lines   = self::parseCsvString($output);
-        $result  = [];
+        $output = $process->getOutput();
+        $lines = self::parseCsvString($output);
+        $result = [];
         $headers = null;
 
         foreach ($lines as $fields) {
             if ($headers === null) {
                 $headers = $fields;
+
                 continue;
             }
 
             $account = trim($fields[0] ?? '');
-            $amount  = trim($fields[1] ?? '');
+            $amount = trim($fields[1] ?? '');
 
             if ($account === '' && $amount === '') {
                 continue;
@@ -578,7 +604,7 @@ class HledgerService
 
             $result[] = [
                 'account' => $account !== '' ? $account : 'Total',
-                'amount'  => $amount,
+                'amount' => $amount,
             ];
         }
 

@@ -7,6 +7,7 @@ use App\Models\JournalFile;
 use App\Services\JournalService;
 use App\Support\AccountSanitiser;
 use App\Support\JournalDefaults;
+use Carbon\Carbon;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -16,9 +17,9 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use InvalidArgumentException;
 use Inertia\Inertia;
 use Inertia\Response;
+use InvalidArgumentException;
 
 class JournalController extends Controller
 {
@@ -51,14 +52,14 @@ class JournalController extends Controller
             ],
         ]);
 
-        $uuid          = Str::uuid()->toString();
-        $userId        = Auth::id();
-        $encryptedPath = 'journals/' . $userId . '/' . $uuid . '.journal.enc';
+        $uuid = Str::uuid()->toString();
+        $userId = Auth::id();
+        $encryptedPath = 'journals/'.$userId.'/'.$uuid.'.journal.enc';
 
-        $journal = new JournalFile();
-        $journal->id             = $uuid;
-        $journal->user_id        = $userId;
-        $journal->name           = $validated['name'];
+        $journal = new JournalFile;
+        $journal->id = $uuid;
+        $journal->user_id = $userId;
+        $journal->name = $validated['name'];
         $journal->encrypted_path = $encryptedPath;
         $journal->save();
 
@@ -68,7 +69,7 @@ class JournalController extends Controller
             $journal->delete();
 
             return redirect()->route('journals.index')
-                ->withErrors(['name' => 'Failed to initialize journal: ' . $result['stderr']]);
+                ->withErrors(['name' => 'Failed to initialize journal: '.$result['stderr']]);
         }
 
         return redirect()->route('journals.show', $journal);
@@ -78,17 +79,17 @@ class JournalController extends Controller
     {
         $this->authorize('view', $journal);
 
-        $plainText     = $this->journals->read($journal);
-        $content       = $plainText !== '' ? $plainText : JournalDefaults::content($journal->name);
+        $plainText = $this->journals->read($journal);
+        $content = $plainText !== '' ? $plainText : JournalDefaults::content($journal->name);
         $balanceResult = $this->journals->getBalances($journal);
 
         return Inertia::render('Ledger/Show', [
             'journalFile' => $journal->only('id', 'name'),
-            'content'     => $content,
+            'content' => $content,
             'contentHash' => hash('sha256', $content),
-            'balances'    => $balanceResult['balances'],
-            'ok'          => $balanceResult['ok'],
-            'stderr'      => $balanceResult['stderr'],
+            'balances' => $balanceResult['balances'],
+            'ok' => $balanceResult['ok'],
+            'stderr' => $balanceResult['stderr'],
         ]);
     }
 
@@ -97,7 +98,7 @@ class JournalController extends Controller
         $this->authorize('update', $journal);
 
         $validated = $request->validate([
-            'content'   => ['required', 'string'],
+            'content' => ['required', 'string'],
             'base_hash' => ['sometimes', 'nullable', 'string', 'size:64'],
         ]);
 
@@ -109,16 +110,16 @@ class JournalController extends Controller
 
         if ($result['conflict'] ?? false) {
             return response()->json([
-                'ok'         => false,
-                'conflict'   => true,
-                'message'    => $result['message'],
+                'ok' => false,
+                'conflict' => true,
+                'message' => $result['message'],
                 'latestHash' => $result['latestHash'],
             ], 409);
         }
 
         if (! $result['ok']) {
             return response()->json([
-                'ok'     => false,
+                'ok' => false,
                 'stderr' => $result['stderr'],
             ], 422);
         }
@@ -126,9 +127,9 @@ class JournalController extends Controller
         $balanceResult = $this->journals->getBalances($journal);
 
         return response()->json([
-            'ok'          => true,
-            'balances'    => $balanceResult['balances'],
-            'stderr'      => $balanceResult['stderr'],
+            'ok' => true,
+            'balances' => $balanceResult['balances'],
+            'stderr' => $balanceResult['stderr'],
             'contentHash' => $result['contentHash'],
         ]);
     }
@@ -142,35 +143,50 @@ class JournalController extends Controller
         return redirect()->route('journals.index');
     }
 
-    public function balanceSheet(JournalFile $journal): Response
+    public function balanceSheet(Request $request, JournalFile $journal): Response
     {
         $this->authorize('view', $journal);
 
-        $result = $this->journals->getBalanceSheet($journal);
+        $rawAsOf = $request->query('as_of');
+        $asOf = $this->validateDateParam($rawAsOf);
+        $dateWarning = ($rawAsOf && ! $asOf) ? 'Invalid date ignored.' : null;
+
+        $result = $this->journals->getBalanceSheet($journal, asOf: $asOf);
 
         return Inertia::render('Ledger/BalanceSheet', [
             'journalFile' => $journal->only('id', 'name'),
-            'ok'          => $result['ok'],
-            'sections'    => $result['sections'],
-            'stderr'      => $result['stderr'],
+            'ok' => $result['ok'],
+            'sections' => $result['sections'],
+            'stderr' => $result['stderr'],
+            'asOf' => $asOf,
+            'dateWarning' => $dateWarning,
         ]);
     }
 
-    public function profitLoss(JournalFile $journal): Response
+    public function profitLoss(Request $request, JournalFile $journal): Response
     {
         $this->authorize('view', $journal);
 
-        $result = $this->journals->getProfitAndLoss($journal);
+        $rawFrom = $request->query('from');
+        $rawTo = $request->query('to');
+        $from = $this->validateDateParam($rawFrom);
+        $to = $this->validateDateParam($rawTo);
+        $dateWarning = (($rawFrom && ! $from) || ($rawTo && ! $to)) ? 'Invalid date ignored.' : null;
+
+        $result = $this->journals->getProfitAndLoss($journal, from: $from, to: $to);
 
         return Inertia::render('Ledger/ProfitLoss', [
-            'journalFile'       => $journal->only('id', 'name'),
-            'ok'                => $result['ok'],
-            'sections'          => $result['sections'],
-            'netTotal'          => $result['netTotal'],
-            'netTotalLabel'     => $result['netTotalLabel'],
-            'netTotalValue'     => $result['netTotalValue'],
+            'journalFile' => $journal->only('id', 'name'),
+            'ok' => $result['ok'],
+            'sections' => $result['sections'],
+            'netTotal' => $result['netTotal'],
+            'netTotalLabel' => $result['netTotalLabel'],
+            'netTotalValue' => $result['netTotalValue'],
             'netTotalCommodity' => $result['netTotalCommodity'],
-            'stderr'            => $result['stderr'],
+            'stderr' => $result['stderr'],
+            'from' => $from,
+            'to' => $to,
+            'dateWarning' => $dateWarning,
         ]);
     }
 
@@ -182,9 +198,9 @@ class JournalController extends Controller
 
         return Inertia::render('Ledger/Accounts', [
             'journalFile' => $journal->only('id', 'name'),
-            'ok'          => $result['ok'],
-            'accounts'    => $result['accounts'],
-            'stderr'      => $result['stderr'],
+            'ok' => $result['ok'],
+            'accounts' => $result['accounts'],
+            'stderr' => $result['stderr'],
         ]);
     }
 
@@ -212,17 +228,17 @@ class JournalController extends Controller
         $this->authorize('update', $journal);
 
         $validated = $request->validate([
-            'old'     => ['required', 'string', 'regex:' . AccountSanitiser::FULL_NAME_PATTERN],
+            'old' => ['required', 'string', 'regex:'.AccountSanitiser::FULL_NAME_PATTERN],
             'newLeaf' => ['required', 'string', 'regex:/^[a-z0-9-]+$/'],
             'preview' => ['sometimes', 'boolean'],
         ]);
 
-        $old     = $validated['old'];
+        $old = $validated['old'];
         $newLeaf = $validated['newLeaf'];
 
-        $segments                          = explode(':', $old);
-        $segments[count($segments) - 1]    = $newLeaf;
-        $newFull                           = implode(':', $segments);
+        $segments = explode(':', $old);
+        $segments[count($segments) - 1] = $newLeaf;
+        $newFull = implode(':', $segments);
 
         if ($newFull === $old) {
             return response()->json(['ok' => false, 'stderr' => 'New name is the same as old name.'], 422);
@@ -268,14 +284,14 @@ class JournalController extends Controller
 
         $content = $this->validatedUploadToString($request->file('file'));
 
-        $uuid          = Str::uuid()->toString();
-        $userId        = Auth::id();
-        $encryptedPath = 'journals/' . $userId . '/' . $uuid . '.journal.enc';
+        $uuid = Str::uuid()->toString();
+        $userId = Auth::id();
+        $encryptedPath = 'journals/'.$userId.'/'.$uuid.'.journal.enc';
 
-        $journal = new JournalFile();
-        $journal->id             = $uuid;
-        $journal->user_id        = $userId;
-        $journal->name           = $validated['name'];
+        $journal = new JournalFile;
+        $journal->id = $uuid;
+        $journal->user_id = $userId;
+        $journal->name = $validated['name'];
         $journal->encrypted_path = $encryptedPath;
         $journal->save();
 
@@ -285,15 +301,15 @@ class JournalController extends Controller
             $journal->delete();
 
             return response()->json([
-                'ok'     => false,
+                'ok' => false,
                 'stderr' => $result['stderr'],
             ], 422);
         }
 
         return response()->json([
-            'ok'        => true,
+            'ok' => true,
             'journalId' => $journal->id,
-            'redirect'  => route('journals.show', $journal),
+            'redirect' => route('journals.show', $journal),
         ]);
     }
 
@@ -302,16 +318,16 @@ class JournalController extends Controller
         $this->authorize('update', $journal);
 
         $request->validate([
-            'file'    => ['required', 'file', 'max:5120', $this->extensionRule()],
+            'file' => ['required', 'file', 'max:5120', $this->extensionRule()],
             'confirm' => ['required', 'string', 'in:REPLACE'],
         ]);
 
         $content = $this->validatedUploadToString($request->file('file'));
-        $result  = $this->journals->write($journal, $content);
+        $result = $this->journals->write($journal, $content);
 
         if (! $result['ok']) {
             return response()->json([
-                'ok'     => false,
+                'ok' => false,
                 'stderr' => $result['stderr'],
             ], 422);
         }
@@ -319,9 +335,9 @@ class JournalController extends Controller
         session()->flash('success', 'Journal replaced successfully.');
 
         return response()->json([
-            'ok'        => true,
+            'ok' => true,
             'journalId' => $journal->id,
-            'redirect'  => route('journals.show', $journal),
+            'redirect' => route('journals.show', $journal),
         ]);
     }
 
@@ -329,15 +345,15 @@ class JournalController extends Controller
     {
         $this->authorize('view', $journal);
 
-        $plain    = $this->journals->read($journal);
-        $slug     = Str::slug($journal->name, '-') ?: ('journal-' . $journal->id);
-        $filename = $slug . '.journal';
+        $plain = $this->journals->read($journal);
+        $slug = Str::slug($journal->name, '-') ?: ('journal-'.$journal->id);
+        $filename = $slug.'.journal';
 
         return response($plain, 200, [
-            'Content-Type'        => 'text/plain; charset=utf-8',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
-            'Cache-Control'       => 'no-store, no-cache, must-revalidate, max-age=0',
-            'Pragma'              => 'no-cache',
+            'Content-Type' => 'text/plain; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+            'Pragma' => 'no-cache',
         ]);
     }
 
@@ -372,14 +388,14 @@ class JournalController extends Controller
 
         if (! mb_check_encoding($content, 'UTF-8')) {
             throw new HttpResponseException(response()->json([
-                'ok'     => false,
+                'ok' => false,
                 'stderr' => 'File must be UTF-8 text.',
             ], 422));
         }
 
         if (preg_match('/^include\s+/m', $content)) {
             throw new HttpResponseException(response()->json([
-                'ok'     => false,
+                'ok' => false,
                 'stderr' => 'Import failed: "include" directives are not allowed. Remove any include lines and try again.',
             ], 422));
         }
@@ -395,5 +411,28 @@ class JournalController extends Controller
                 $fail('File must be a .journal, .txt, or .ledger file.');
             }
         };
+    }
+
+    /**
+     * Validate a YYYY-MM-DD date string via Carbon round-trip.
+     * Returns the valid date string or null if invalid/impossible.
+     */
+    private function validateDateParam(mixed $value): ?string
+    {
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        try {
+            $parsed = Carbon::createFromFormat('Y-m-d', $value);
+        } catch (\Exception) {
+            return null;
+        }
+
+        if (! $parsed || $parsed->format('Y-m-d') !== $value) {
+            return null;
+        }
+
+        return $value;
     }
 }

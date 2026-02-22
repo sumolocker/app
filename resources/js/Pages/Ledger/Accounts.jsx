@@ -1,17 +1,9 @@
 import { Head } from "@inertiajs/react";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import JournalPageHeader from "@/Components/JournalPageHeader";
 import NewAccountModal from "@/Components/NewAccountModal";
 import RenameAccountModal from "@/Components/RenameAccountModal";
-
-const PREFIX_ORDER = ["assets", "liabilities", "equity", "income", "expenses"];
-const PREFIX_LABELS = {
-    assets: "Assets",
-    liabilities: "Liabilities",
-    equity: "Equity",
-    income: "Income",
-    expenses: "Expenses",
-};
+import { PREFIX_ORDER, PREFIX_LABELS } from "@/Utils/accountPrefixes";
 
 function groupByPrefix(accounts) {
     const groups = {};
@@ -44,7 +36,7 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
     const [modalOpen, setModalOpen] = useState(false);
     const [renaming, setRenaming] = useState(null);
 
-    const groups = groupByPrefix(accounts ?? []);
+    const groups = useMemo(() => groupByPrefix(accounts ?? []), [accounts]);
 
     return (
         <>
@@ -93,7 +85,7 @@ export default function Accounts({ journalFile, ok, accounts, stderr }) {
                                             title={name}
                                             className="group flex items-center justify-between rounded px-2 py-0.5 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800/40"
                                         >
-                                            <span className="tabular-nums tabular-nums">
+                                            <span className="tabular-nums">
                                                 {display}
                                             </span>
                                             <button

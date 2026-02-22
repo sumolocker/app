@@ -4,6 +4,29 @@ import JournalEditor from "@/Components/JournalEditor";
 import BalancePanel from "@/Components/BalancePanel";
 import JournalPageHeader from "@/Components/JournalPageHeader";
 import Modal from "@/Components/Modal";
+import { copyToClipboard } from "@/Utils/clipboard";
+
+function FlashBanner({ message, onDismiss }) {
+    return (
+        <div className="flex items-center justify-between border-b border-green-300 bg-green-50 px-4 py-2 dark:border-green-800 dark:bg-green-950">
+            <p className="text-xs font-medium text-green-700 dark:text-green-300">{message}</p>
+            <button onClick={onDismiss} className="text-xs text-green-600 hover:text-green-800 dark:text-green-400 dark:hover:text-green-200">&times;</button>
+        </div>
+    );
+}
+
+function HledgerErrorBanner({ stderr }) {
+    return (
+        <div className="border-b border-red-300 bg-red-50 px-4 py-2 dark:border-red-800 dark:bg-red-950">
+            <p className="mb-1 text-xs font-semibold text-red-600 dark:text-red-400">
+                hledger error — journal not saved:
+            </p>
+            <pre className="whitespace-pre-wrap tabular-nums text-xs text-red-500 dark:text-red-300">
+                {stderr}
+            </pre>
+        </div>
+    );
+}
 
 export default function Show({
     journalFile,
@@ -44,24 +67,10 @@ export default function Show({
         setSaved(false);
 
         try {
-            const res = await fetch(route("journals.update", journalFile.id), {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-CSRF-TOKEN":
-                        document.querySelector('meta[name="csrf-token"]')
-                            ?.content ?? "",
-                    Accept: "application/json",
-                },
-                body: JSON.stringify({ content, base_hash: baseHash }),
-            });
-
-            const json = await res.json();
-
-            if (res.status === 409 && json.conflict) {
-                setConflict(true);
-                return;
-            }
+            const { data: json, status } = await window.axios.put(
+                route("journals.update", journalFile.id),
+                { content, base_hash: baseHash },
+            );
 
             if (json.ok) {
                 setBalances(json.balances ?? []);
@@ -72,30 +81,21 @@ export default function Show({
                 setError(json.stderr ?? "Unknown error.");
             }
         } catch (e) {
-            setError(e.message);
+            if (e.response?.status === 409 && e.response?.data?.conflict) {
+                setConflict(true);
+            } else {
+                const resp = e.response?.data;
+                setError(resp?.stderr ?? resp?.message ?? e.message);
+            }
         } finally {
             setSaving(false);
         }
     }
 
     async function handleCopyChanges() {
-        try {
-            await navigator.clipboard.writeText(content);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 3000);
-        } catch {
-            const ta = document.createElement("textarea");
-            ta.value = content;
-            ta.style.cssText = "position:fixed;left:-9999px";
-            document.body.appendChild(ta);
-            ta.focus();
-            ta.select();
-            setCopied(true);
-            setTimeout(() => {
-                document.body.removeChild(ta);
-                setCopied(false);
-            }, 5000);
-        }
+        await copyToClipboard(content);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 3000);
     }
 
     const saveActions = (
@@ -125,22 +125,10 @@ export default function Show({
             />
 
             {flashMsg && (
-                <div className="flex items-center justify-between border-b border-green-300 bg-green-50 px-4 py-2 dark:border-green-800 dark:bg-green-950">
-                    <p className="text-xs font-medium text-green-700 dark:text-green-300">{flashMsg}</p>
-                    <button onClick={() => setFlashMsg(null)} className="text-xs text-green-600 hover:text-green-800 dark:text-green-400 dark:hover:text-green-200">&times;</button>
-                </div>
+                <FlashBanner message={flashMsg} onDismiss={() => setFlashMsg(null)} />
             )}
 
-            {error && (
-                <div className="border-b border-red-300 bg-red-50 px-4 py-2 dark:border-red-800 dark:bg-red-950">
-                    <p className="mb-1 text-xs font-semibold text-red-600 dark:text-red-400">
-                        hledger error — journal not saved:
-                    </p>
-                    <pre className="whitespace-pre-wrap tabular-nums text-xs text-red-500 dark:text-red-300">
-                        {error}
-                    </pre>
-                </div>
-            )}
+            {error && <HledgerErrorBanner stderr={error} />}
 
             <div className="flex" style={{ height: "calc(100vh - 2.5rem)" }}>
                 <div className="w-[28rem] min-w-[20rem] shrink-0 overflow-auto border-r border-gray-200 bg-white text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\JournalFile;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -51,9 +52,9 @@ class JournalService
 
                 if ($baseHash !== $currentHash) {
                     return [
-                        'ok'         => false,
-                        'conflict'   => true,
-                        'message'    => 'Journal changed in another session.',
+                        'ok' => false,
+                        'conflict' => true,
+                        'message' => 'Journal changed in another session.',
                         'latestHash' => $currentHash,
                     ];
                 }
@@ -68,16 +69,16 @@ class JournalService
      */
     private function withJournalLock(JournalFile $journalFile, callable $callback): array
     {
-        $lockPath = storage_path('app/locks/' . $journalFile->id . '.lock');
+        $lockPath = storage_path('app/locks/'.$journalFile->id.'.lock');
 
         $lockHandle = fopen($lockPath, 'c');
         if ($lockHandle === false) {
-            throw new RuntimeException('Could not open lock file: ' . $lockPath);
+            throw new RuntimeException('Could not open lock file: '.$lockPath);
         }
 
         if (! flock($lockHandle, LOCK_EX)) {
             fclose($lockHandle);
-            throw new RuntimeException('Could not acquire lock: ' . $lockPath);
+            throw new RuntimeException('Could not acquire lock: '.$lockPath);
         }
 
         try {
@@ -95,8 +96,8 @@ class JournalService
     {
         $plainText = self::normalizePlaintext($plainText);
 
-        $tmpRelPath    = 'tmp/' . Str::uuid() . '.journal';
-        $tmpAbsPath    = Storage::path($tmpRelPath);
+        $tmpRelPath = 'tmp/'.Str::uuid().'.journal';
+        $tmpAbsPath = Storage::path($tmpRelPath);
         $encTmpRelPath = null;
 
         try {
@@ -110,7 +111,7 @@ class JournalService
             }
 
             $encryptedContent = Crypt::encryptString($plainText);
-            $encTmpRelPath    = 'tmp/' . Str::uuid() . '.enc';
+            $encTmpRelPath = 'tmp/'.Str::uuid().'.enc';
             Storage::put($encTmpRelPath, $encryptedContent);
 
             $targetDir = dirname(Storage::path($journalFile->encrypted_path));
@@ -123,8 +124,8 @@ class JournalService
 
             $newHash = hash('sha256', $plainText);
             $journalFile->update([
-                'content_hash'              => $newHash,
-                'last_validated_at'         => now(),
+                'content_hash' => $newHash,
+                'last_validated_at' => now(),
                 'last_validation_exit_code' => 0,
             ]);
 
@@ -150,7 +151,7 @@ class JournalService
             Storage::delete($journalFile->encrypted_path);
         }
 
-        $lockPath = storage_path('app/locks/' . $journalFile->id . '.lock');
+        $lockPath = storage_path('app/locks/'.$journalFile->id.'.lock');
         if (file_exists($lockPath)) {
             unlink($lockPath);
         }
@@ -177,18 +178,23 @@ class JournalService
      * temp file. If net income is non-zero, a synthetic "Retained Earnings"
      * row is injected into the Equity section so the balance sheet balances.
      *
+     * @param  string|null  $asOf  Inclusive "as of" date (YYYY-MM-DD). Converted to exclusive --end here.
      * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
      */
-    public function getBalanceSheet(JournalFile $journalFile): array
+    public function getBalanceSheet(JournalFile $journalFile, ?string $asOf = null): array
     {
-        $result = $this->withTempPlaintext($journalFile, function (string $tmpPath) {
-            $bs = $this->hledger->getBalanceSheet($tmpPath);
+        $endExclusive = $asOf !== null
+            ? Carbon::createFromFormat('Y-m-d', $asOf)->addDay()->format('Y-m-d')
+            : null;
+
+        $result = $this->withTempPlaintext($journalFile, function (string $tmpPath) use ($endExclusive) {
+            $bs = $this->hledger->getBalanceSheet($tmpPath, end: $endExclusive);
 
             if (! $bs['ok']) {
                 return $bs;
             }
 
-            $pl = $this->hledger->getProfitAndLoss($tmpPath);
+            $pl = $this->hledger->getProfitAndLoss($tmpPath, end: $endExclusive);
 
             if (! $pl['ok'] || abs($pl['netTotalValue']) < 0.005) {
                 return $bs;
@@ -206,9 +212,9 @@ class JournalService
      */
     private function injectRetainedEarnings(array $bs, array $pl): array
     {
-        $netValue     = $pl['netTotalValue'];
-        $commodity    = $pl['netTotalCommodity'];
-        $amountString = number_format($netValue, 2, '.', '') . ($commodity ? ' ' . $commodity : '');
+        $netValue = $pl['netTotalValue'];
+        $commodity = $pl['netTotalCommodity'];
+        $amountString = number_format($netValue, 2, '.', '').($commodity ? ' '.$commodity : '');
 
         foreach ($bs['sections'] as &$section) {
             if ($section['title'] !== 'Equity') {
@@ -216,16 +222,16 @@ class JournalService
             }
 
             $section['rows'][] = [
-                'account'     => 'equity:retained-earnings',
-                'amount'      => $amountString,
+                'account' => 'equity:retained-earnings',
+                'amount' => $amountString,
                 'amountValue' => $netValue,
-                'commodity'   => $commodity,
-                'depth'       => 1,
+                'commodity' => $commodity,
+                'depth' => 1,
             ];
 
             $section['totalValue'] += $netValue;
             $section['total'] = number_format($section['totalValue'], 2, '.', '')
-                . ($section['totalCommodity'] ? ' ' . $section['totalCommodity'] : '');
+                .($section['totalCommodity'] ? ' '.$section['totalCommodity'] : '');
 
             break;
         }
@@ -237,12 +243,18 @@ class JournalService
     /**
      * Income Statement (Income, Expenses).
      *
+     * @param  string|null  $from  Inclusive begin date (YYYY-MM-DD). Passed as literal --begin.
+     * @param  string|null  $to  Inclusive end date (YYYY-MM-DD). Converted to exclusive --end here.
      * @return array{ok: bool, sections: list<array>, netTotal: string, netTotalLabel: string, netTotalValue: float, netTotalCommodity: string, stderr: string}
      */
-    public function getProfitAndLoss(JournalFile $journalFile): array
+    public function getProfitAndLoss(JournalFile $journalFile, ?string $from = null, ?string $to = null): array
     {
-        return $this->withTempPlaintext($journalFile, function (string $tmpPath) {
-            return $this->hledger->getProfitAndLoss($tmpPath);
+        $endExclusive = $to !== null
+            ? Carbon::createFromFormat('Y-m-d', $to)->addDay()->format('Y-m-d')
+            : null;
+
+        return $this->withTempPlaintext($journalFile, function (string $tmpPath) use ($from, $endExclusive) {
+            return $this->hledger->getProfitAndLoss($tmpPath, begin: $from, end: $endExclusive);
         }) ?? $this->hledger->emptyReport();
     }
 
@@ -287,7 +299,7 @@ class JournalService
             $transform = $this->renameAccountLeafSubtree($plainText, $old, $newName);
 
             if ($transform['directivesChanged'] === 0 && $transform['postingsChanged'] === 0) {
-                return ['ok' => false, 'stderr' => 'No occurrences found for account: ' . $old];
+                return ['ok' => false, 'stderr' => 'No occurrences found for account: '.$old];
             }
 
             $result = $this->commitWrite($journalFile, $transform['text']);
@@ -297,9 +309,9 @@ class JournalService
             }
 
             return [
-                'ok'                => true,
+                'ok' => true,
                 'directivesChanged' => $transform['directivesChanged'],
-                'postingsChanged'   => $transform['postingsChanged'],
+                'postingsChanged' => $transform['postingsChanged'],
             ];
         });
     }
@@ -317,7 +329,7 @@ class JournalService
             return ['ok' => true, 'directivesChanged' => 0, 'postingsChanged' => 0];
         }
 
-        $newName   = self::computeRenamedFull($old, $newLeaf);
+        $newName = self::computeRenamedFull($old, $newLeaf);
         $collision = $this->detectCollision($plainText, $old, $newName);
 
         if ($collision !== null) {
@@ -327,9 +339,9 @@ class JournalService
         $transform = $this->renameAccountLeafSubtree($plainText, $old, $newName);
 
         return [
-            'ok'                => true,
+            'ok' => true,
             'directivesChanged' => $transform['directivesChanged'],
-            'postingsChanged'   => $transform['postingsChanged'],
+            'postingsChanged' => $transform['postingsChanged'],
         ];
     }
 
@@ -338,8 +350,8 @@ class JournalService
      */
     private static function computeRenamedFull(string $old, string $newLeaf): string
     {
-        $segments                          = explode(':', $old);
-        $segments[count($segments) - 1]    = $newLeaf;
+        $segments = explode(':', $old);
+        $segments[count($segments) - 1] = $newLeaf;
 
         return implode(':', $segments);
     }
@@ -350,7 +362,7 @@ class JournalService
      */
     private function detectCollision(string $plainText, string $old, string $newName): ?string
     {
-        $tmpPath = Storage::path('tmp/' . Str::uuid() . '.journal');
+        $tmpPath = Storage::path('tmp/'.Str::uuid().'.journal');
 
         try {
             file_put_contents($tmpPath, $plainText);
@@ -366,7 +378,7 @@ class JournalService
             return null;
         }
 
-        $oldColon = $old . ':';
+        $oldColon = $old.':';
 
         $oldSet = [];
         foreach ($existing['accounts'] as $acct) {
@@ -379,7 +391,7 @@ class JournalService
         foreach ($oldSet as $acct) {
             $newNames[] = ($acct === $old)
                 ? $newName
-                : $newName . substr($acct, strlen($old));
+                : $newName.substr($acct, strlen($old));
         }
 
         $unchanged = array_diff($existing['accounts'], $oldSet);
@@ -403,10 +415,10 @@ class JournalService
      */
     private function renameAccountLeafSubtree(string $text, string $old, string $newName): array
     {
-        $oldColon          = $old . ':';
-        $lines             = explode("\n", $text);
+        $oldColon = $old.':';
+        $lines = explode("\n", $text);
         $directivesChanged = 0;
-        $postingsChanged   = 0;
+        $postingsChanged = 0;
 
         foreach ($lines as &$line) {
             $trimmed = ltrim($line);
@@ -419,9 +431,10 @@ class JournalService
             if (preg_match('/^(\s*account\s+)(\S+)(.*)$/', $line, $m)) {
                 $replaced = self::applyAccountRename($m[2], $old, $oldColon, $newName);
                 if ($replaced !== null) {
-                    $line = $m[1] . $replaced . $m[3];
+                    $line = $m[1].$replaced.$m[3];
                     $directivesChanged++;
                 }
+
                 continue;
             }
 
@@ -429,7 +442,7 @@ class JournalService
             if (preg_match('/^(\s+)([!*]\s*)?([a-z][a-z0-9:-]*)(\s{2,}.*|\s*$)/', $line, $m)) {
                 $replaced = self::applyAccountRename($m[3], $old, $oldColon, $newName);
                 if ($replaced !== null) {
-                    $line = $m[1] . ($m[2] ?? '') . $replaced . $m[4];
+                    $line = $m[1].($m[2] ?? '').$replaced.$m[4];
                     $postingsChanged++;
                 }
             }
@@ -437,9 +450,9 @@ class JournalService
         unset($line);
 
         return [
-            'text'              => implode("\n", $lines),
+            'text' => implode("\n", $lines),
             'directivesChanged' => $directivesChanged,
-            'postingsChanged'   => $postingsChanged,
+            'postingsChanged' => $postingsChanged,
         ];
     }
 
@@ -453,7 +466,7 @@ class JournalService
         }
 
         if (str_starts_with($account, $oldColon)) {
-            return $newName . substr($account, strlen($old));
+            return $newName.substr($account, strlen($old));
         }
 
         return null;
@@ -479,7 +492,7 @@ class JournalService
             }
 
             // Duplicate check via hledger (uses a temp file under the lock)
-            $tmpPath = Storage::path('tmp/' . Str::uuid() . '.journal');
+            $tmpPath = Storage::path('tmp/'.Str::uuid().'.journal');
             try {
                 file_put_contents($tmpPath, $plainText);
                 chmod($tmpPath, 0600);
@@ -495,7 +508,7 @@ class JournalService
             }
 
             $modified = $this->insertAccountLine($plainText, $fullName);
-            $result   = $this->commitWrite($journalFile, $modified);
+            $result = $this->commitWrite($journalFile, $modified);
 
             if (! $result['ok']) {
                 return ['ok' => false, 'stderr' => $result['stderr']];
@@ -512,11 +525,11 @@ class JournalService
      */
     private function insertAccountLine(string $plainText, string $fullName): string
     {
-        $newLine = 'account ' . $fullName;
-        $lines   = explode("\n", $plainText);
+        $newLine = 'account '.$fullName;
+        $lines = explode("\n", $plainText);
 
-        $insertAfter        = -1;
-        $accountsSectionAt  = -1;
+        $insertAfter = -1;
+        $accountsSectionAt = -1;
         $accountsSectionEnd = -1;
 
         foreach ($lines as $i => $line) {
@@ -562,7 +575,7 @@ class JournalService
             return null;
         }
 
-        $tmpPath = Storage::path('tmp/' . Str::uuid() . '.journal');
+        $tmpPath = Storage::path('tmp/'.Str::uuid().'.journal');
 
         try {
             file_put_contents($tmpPath, $plainText);
@@ -592,7 +605,7 @@ class JournalService
             || str_contains($path, '%2e')
             || str_contains($path, '%2E')
         ) {
-            throw new RuntimeException('Invalid journal path: ' . $path);
+            throw new RuntimeException('Invalid journal path: '.$path);
         }
 
         $base = realpath(Storage::path('journals'));
@@ -600,17 +613,17 @@ class JournalService
         // For files that may not exist yet, resolve the parent directory
         // and append the basename to construct the expected absolute path.
         $fullAbs = Storage::path($path);
-        $dir     = realpath(dirname($fullAbs));
+        $dir = realpath(dirname($fullAbs));
         if ($dir === false) {
             // Parent directory doesn't exist yet — will be created by write().
             // Fall back to the string-level checks above which already passed.
             return;
         }
 
-        $resolved = $dir . DIRECTORY_SEPARATOR . basename($fullAbs);
+        $resolved = $dir.DIRECTORY_SEPARATOR.basename($fullAbs);
 
-        if ($base === false || ! str_starts_with($resolved, $base . DIRECTORY_SEPARATOR)) {
-            throw new RuntimeException('Journal path escapes storage: ' . $path);
+        if ($base === false || ! str_starts_with($resolved, $base.DIRECTORY_SEPARATOR)) {
+            throw new RuntimeException('Journal path escapes storage: '.$path);
         }
     }
 
