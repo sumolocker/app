@@ -1248,4 +1248,45 @@ class JournalTest extends TestCase
         $this->assertFalse(Storage::exists($path));
         $this->assertDatabaseMissing('journal_files', ['id' => $this->journal->id]);
     }
+
+    // ── tx-id ───────────────────────────────────────────────────────
+
+    public function test_append_transaction_includes_tx_id(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount liabilities\naccount equity\naccount income\naccount expenses\n"
+            ."account assets:bank\naccount expenses:rent\n\n"
+            ."2026-01-01 Opening\n"
+            ."  assets:bank  1,000.00 GBP\n"
+            ."  equity:opening-balances  -1,000.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.transactions.store', $this->journal), [
+                'date' => '2026-02-01',
+                'description' => 'Rent payment',
+                'postings' => [
+                    ['account' => 'expenses:rent', 'amount' => 500],
+                    ['account' => 'assets:bank', 'amount' => -500],
+                ],
+            ]);
+
+        $response->assertOk();
+        $response->assertJson(['ok' => true]);
+
+        $txId = $response->json('txId');
+        $this->assertNotNull($txId);
+        $this->assertMatchesRegularExpression(
+            '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/',
+            $txId,
+        );
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->encrypted_path));
+        $escaped = preg_quote($txId, '/');
+        $this->assertMatchesRegularExpression(
+            '/^\s*;\s*tx-id:\s*'.$escaped.'\s*$/m',
+            $plain,
+        );
+    }
 }

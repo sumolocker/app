@@ -185,7 +185,7 @@ class JournalTextTransformer
      * @param  array{date: string, description: ?string, postings: list<array{account: string, amount: float|string}>}  $tx
      * @return string  Plain hledger transaction block (no trailing newline)
      */
-    public static function renderTransaction(array $tx, string $commodity = '', string $side = 'R', bool $spaced = true): string
+    public static function renderTransaction(array $tx, string $commodity = '', string $side = 'R', bool $spaced = true, string $txId = ''): string
     {
         $desc = trim($tx['description'] ?? '');
         $header = $tx['date'].($desc !== '' ? ' '.$desc : '');
@@ -205,6 +205,10 @@ class JournalTextTransformer
             }
 
             $lines[] = '    '.$posting['account'].'  '.$amountStr;
+        }
+
+        if ($txId !== '') {
+            $lines[] = '    ; tx-id: '.$txId;
         }
 
         return implode("\n", $lines);

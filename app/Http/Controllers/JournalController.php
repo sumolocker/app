@@ -241,6 +241,7 @@ class JournalController extends Controller
             'postings' => ['required', 'array', 'min:2'],
             'postings.*.account' => ['required', 'string', 'regex:'.AccountSanitiser::FULL_NAME_PATTERN],
             'postings.*.amount' => ['required', 'numeric'],
+            'txId' => ['nullable', 'uuid'],
         ]);
 
         $result = $this->journals->appendTransaction($journal, $validated);
@@ -255,6 +256,7 @@ class JournalController extends Controller
         return response()->json([
             'ok' => true,
             'contentHash' => $result['contentHash'] ?? null,
+            'txId' => $result['txId'] ?? null,
         ]);
     }
 

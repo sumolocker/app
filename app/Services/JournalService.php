@@ -408,13 +408,15 @@ class JournalService
      * Validates that all posting accounts exist. Lets hledger enforce balance.
      *
      * @param  array{date: string, description: ?string, postings: list<array{account: string, amount: float|string}>}  $tx
-     * @return array{ok: bool, contentHash?: string, stderr?: string}
+     * @return array{ok: bool, contentHash?: string, txId?: string, stderr?: string}
      */
     public function appendTransaction(JournalFile $journalFile, array $tx): array
     {
         $this->assertPathSafe($journalFile->encrypted_path);
 
         return $this->withJournalLock($journalFile, function () use ($journalFile, $tx) {
+            $txId = $tx['txId'] ?? (string) Str::uuid();
+
             $plainText = $this->read($journalFile);
 
             if ($plainText === '') {
@@ -440,11 +442,14 @@ class JournalService
                 $style['commodity'],
                 $style['side'],
                 $style['spaced'],
+                $txId,
             );
 
             $modified = rtrim($plainText)."\n\n".$block."\n";
 
-            return $this->commitWrite($journalFile, $modified);
+            $result = $this->commitWrite($journalFile, $modified);
+
+            return $result['ok'] ? array_merge($result, ['txId' => $txId]) : $result;
         });
     }
 
