@@ -127,18 +127,18 @@ export default function Show({
                 Saved
             </span>
             <button
-                type="button"
-                onClick={() => dirty ? setConfirmTx(true) : setShowTxModal(true)}
-                className="rounded border border-indigo-500 px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950"
-            >
-                + Transaction
-            </button>
-            <button
                 onClick={handleSave}
                 disabled={saving}
                 className="rounded bg-indigo-600 px-3 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
             >
                 {saving ? "Saving…" : "Save"}
+            </button>
+            <button
+                type="button"
+                onClick={() => dirty ? setConfirmTx(true) : setShowTxModal(true)}
+                className="rounded border border-indigo-500 px-3 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950"
+            >
+                + Transaction
             </button>
         </div>
     );
@@ -163,7 +163,7 @@ export default function Show({
                     <BalancePanel balances={balances} error={balanceError} />
                 </div>
 
-                <div className="flex-1 overflow-hidden bg-[#1e1e1e]">
+                <div className="flex-1 overflow-hidden bg-[#eff1f5] dark:bg-[#172034]">
                     <JournalEditor content={content} onChange={handleChange} />
                 </div>
             </div>

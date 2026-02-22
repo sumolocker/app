@@ -1,3 +1,11 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Dark-mode fix for native <input type="date">.
+ * `color-scheme: dark` tells the browser to render ALL native UI
+ * (calendar icon, popup, placeholder text) using its dark palette.
+ * Supported: Chromium >=93, Firefox >=120.  Safari partially. */
+.dark input[type="date"] {
+    color-scheme: dark;
+}

@@ -5,8 +5,8 @@ import {
     lineNumbers,
     highlightActiveLine,
 } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
-import { catppuccinMocha } from "@catppuccin/codemirror";
+import { Compartment, EditorState } from "@codemirror/state";
+import { catppuccinMocha, catppuccinLatte } from "@catppuccin/codemirror";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
     HighlightStyle,
@@ -146,9 +146,9 @@ const hledgerLanguage = StreamLanguage.define({
     },
 });
 
-/* ── Catppuccin Mocha token-color overrides ────────────────────── */
+/* ── Dark theme (Catppuccin Mocha) ─────────────────────────────── */
 
-const hledgerHighlight = syntaxHighlighting(
+const darkHighlight = syntaxHighlighting(
     HighlightStyle.define([
         { tag: hTag.date, color: "#89b4fa", fontWeight: "bold" },
         { tag: hTag.desc, color: "#cdd6f4" },
@@ -164,9 +164,7 @@ const hledgerHighlight = syntaxHighlighting(
     ]),
 );
 
-/* ── Editor chrome ─────────────────────────────────────────────── */
-
-const editorLayout = EditorView.theme(
+const darkLayout = EditorView.theme(
     {
         "&": {
             height: "100%",
@@ -177,26 +175,90 @@ const editorLayout = EditorView.theme(
         },
         ".cm-content": { padding: "8px 0" },
         ".cm-line": { padding: "0 12px" },
+        ".cm-gutters": {
+            backgroundColor: "#111827 !important",
+            borderRight: "1px solid #1f2937 !important",
+        },
     },
     { dark: true },
 );
+
+const darkThemeExtensions = [catppuccinMocha, darkHighlight, darkLayout];
+
+/* ── Light theme (Catppuccin Latte) ────────────────────────────── */
+
+const lightHighlight = syntaxHighlighting(
+    HighlightStyle.define([
+        { tag: hTag.date, color: "#1e66f5", fontWeight: "bold" },
+        { tag: hTag.desc, color: "#4c4f69" },
+        { tag: hTag.directive, color: "#1e66f5", fontWeight: "bold" },
+        { tag: hTag.accountKw, color: "#4c4f69" },
+        { tag: hTag.acctAssets, color: "#40a02b" },
+        { tag: hTag.acctLiabilities, color: "#d20f39" },
+        { tag: hTag.acctEquity, color: "#8839ef" },
+        { tag: hTag.acctIncome, color: "#179299" },
+        { tag: hTag.acctExpenses, color: "#fe640b" },
+        { tag: tags.number, color: "#df8e1d" },
+        { tag: tags.lineComment, color: "#9ca0b0", fontStyle: "italic" },
+    ]),
+);
+
+const lightLayout = EditorView.theme(
+    {
+        "&": {
+            height: "100%",
+            fontSize: "13px",
+            fontFamily:
+                '"JetBrains Mono", "Fira Code", "Cascadia Code", monospace',
+            backgroundColor: "#eff1f5 !important",
+        },
+        ".cm-content": { padding: "8px 0" },
+        ".cm-line": { padding: "0 12px" },
+        ".cm-gutters": {
+            backgroundColor: "#e6e9ef !important",
+            borderRight: "1px solid #ccd0da !important",
+        },
+        ".cm-activeLineGutter": {
+            backgroundColor: "#dce0e8 !important",
+        },
+        ".cm-activeLine": {
+            backgroundColor: "#dce0e8 !important",
+        },
+        ".cm-cursor": {
+            borderLeftColor: "#4c4f69 !important",
+        },
+    },
+    { dark: false },
+);
+
+const lightThemeExtensions = [catppuccinLatte, lightHighlight, lightLayout];
+
+/* ── Helpers ───────────────────────────────────────────────────── */
+
+function isDarkMode() {
+    return document.documentElement.classList.contains("dark");
+}
 
 /* ── Component ─────────────────────────────────────────────────── */
 
 export default function JournalEditor({ content, onChange }) {
     const containerRef = useRef(null);
     const viewRef = useRef(null);
+    const themeRef = useRef(null);
 
     useEffect(() => {
         if (!containerRef.current) return;
 
+        const themeCompartment = new Compartment();
+        themeRef.current = themeCompartment;
+
         const startState = EditorState.create({
             doc: content ?? "",
             extensions: [
-                catppuccinMocha,
+                themeCompartment.of(
+                    isDarkMode() ? darkThemeExtensions : lightThemeExtensions,
+                ),
                 hledgerLanguage,
-                hledgerHighlight,
-                editorLayout,
                 lineNumbers(),
                 history(),
                 highlightActiveLine(),
@@ -216,9 +278,24 @@ export default function JournalEditor({ content, onChange }) {
         });
         viewRef.current = view;
 
+        const observer = new MutationObserver(() => {
+            if (!viewRef.current || !themeRef.current) return;
+            viewRef.current.dispatch({
+                effects: themeRef.current.reconfigure(
+                    isDarkMode() ? darkThemeExtensions : lightThemeExtensions,
+                ),
+            });
+        });
+        observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ["class"],
+        });
+
         return () => {
+            observer.disconnect();
             view.destroy();
             viewRef.current = null;
+            themeRef.current = null;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);

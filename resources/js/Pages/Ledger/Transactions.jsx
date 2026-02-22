@@ -1,9 +1,11 @@
 import { Head, router } from "@inertiajs/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import JournalPageHeader from "@/Components/JournalPageHeader";
 import NewTransactionModal from "@/Components/NewTransactionModal";
 import WarningPill from "@/Components/WarningPill";
 import useDateInputGuard from "@/Hooks/useDateInputGuard";
+
+const ACCOUNT_TYPES = ["All", "Assets", "Liabilities", "Equity", "Income", "Expenses"];
 
 export default function Transactions({
     journalFile,
@@ -19,6 +21,17 @@ export default function Transactions({
 }) {
     const [showTxModal, setShowTxModal] = useState(false);
     const [search, setSearch] = useState(q ?? "");
+    const [accountType, setAccountType] = useState("All");
+
+    const filteredTransactions = useMemo(() => {
+        if (accountType === "All") return transactions;
+        const prefix = accountType.toLowerCase();
+        return transactions.filter((txn) =>
+            txn.postings.some((p) =>
+                p.account.toLowerCase().split(":")[0] === prefix,
+            ),
+        );
+    }, [transactions, accountType]);
 
     const fromGuard = useDateInputGuard(from ?? "");
     const toGuard = useDateInputGuard(to ?? "");
@@ -45,6 +58,7 @@ export default function Transactions({
         fromGuard.reset();
         toGuard.reset();
         setSearch("");
+        setAccountType("All");
         router.get(route("journals.transactions", journalFile.id), {}, {
             preserveState: true,
         });
@@ -117,6 +131,15 @@ export default function Transactions({
                                 placeholder="Search description…"
                                 className="rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 placeholder:text-gray-400 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-500"
                             />
+                            <select
+                                value={accountType}
+                                onChange={(e) => setAccountType(e.target.value)}
+                                className="w-36 rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                            >
+                                {ACCOUNT_TYPES.map((t) => (
+                                    <option key={t} value={t}>{t}</option>
+                                ))}
+                            </select>
                             <button
                                 onClick={applyFilter}
                                 disabled={applyDisabled}
@@ -144,7 +167,7 @@ export default function Transactions({
                         </div>
                     </div>
 
-                    {transactions.length === 0 ? (
+                    {filteredTransactions.length === 0 ? (
                         <p className="py-12 text-center text-sm text-gray-400 dark:text-gray-500">
                             No transactions found.
                         </p>
@@ -160,7 +183,7 @@ export default function Transactions({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                                    {transactions.map((txn) => (
+                                    {filteredTransactions.map((txn) => (
                                         <tr key={txn.txId} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                                             <td className="whitespace-nowrap px-4 py-2 tabular-nums text-gray-900 dark:text-gray-100">
                                                 {txn.date}
