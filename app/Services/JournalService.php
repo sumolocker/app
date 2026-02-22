@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\JournalFile;
+use App\Support\JournalTextTransformer;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
@@ -282,7 +283,7 @@ class JournalService
     {
         $this->assertPathSafe($journalFile->encrypted_path);
 
-        $newName = self::computeRenamedFull($old, $newLeaf);
+        $newName = JournalTextTransformer::computeRenamedFull($old, $newLeaf);
 
         return $this->withJournalLock($journalFile, function () use ($journalFile, $old, $newName) {
             $plainText = $this->read($journalFile);
@@ -296,7 +297,7 @@ class JournalService
                 return ['ok' => false, 'stderr' => "Account '{$collision}' already exists."];
             }
 
-            $transform = $this->renameAccountLeafSubtree($plainText, $old, $newName);
+            $transform = JournalTextTransformer::renameAccountLeafSubtree($plainText, $old, $newName);
 
             if ($transform['directivesChanged'] === 0 && $transform['postingsChanged'] === 0) {
                 return ['ok' => false, 'stderr' => 'No occurrences found for account: '.$old];
@@ -329,31 +330,20 @@ class JournalService
             return ['ok' => true, 'directivesChanged' => 0, 'postingsChanged' => 0];
         }
 
-        $newName = self::computeRenamedFull($old, $newLeaf);
+        $newName = JournalTextTransformer::computeRenamedFull($old, $newLeaf);
         $collision = $this->detectCollision($plainText, $old, $newName);
 
         if ($collision !== null) {
             return ['ok' => false, 'collision' => $collision, 'directivesChanged' => 0, 'postingsChanged' => 0];
         }
 
-        $transform = $this->renameAccountLeafSubtree($plainText, $old, $newName);
+        $transform = JournalTextTransformer::renameAccountLeafSubtree($plainText, $old, $newName);
 
         return [
             'ok' => true,
             'directivesChanged' => $transform['directivesChanged'],
             'postingsChanged' => $transform['postingsChanged'],
         ];
-    }
-
-    /**
-     * Replace the last segment of a full account name with a new leaf.
-     */
-    private static function computeRenamedFull(string $old, string $newLeaf): string
-    {
-        $segments = explode(':', $old);
-        $segments[count($segments) - 1] = $newLeaf;
-
-        return implode(':', $segments);
     }
 
     /**
@@ -406,73 +396,6 @@ class JournalService
     }
 
     /**
-     * Pure text transform: rename an account and its subtree in journal text.
-     *
-     * Replaces account names in `account` directives and posting lines only.
-     * Does not touch comments, descriptions, or amount fields.
-     *
-     * @return array{text: string, directivesChanged: int, postingsChanged: int}
-     */
-    private function renameAccountLeafSubtree(string $text, string $old, string $newName): array
-    {
-        $oldColon = $old.':';
-        $lines = explode("\n", $text);
-        $directivesChanged = 0;
-        $postingsChanged = 0;
-
-        foreach ($lines as &$line) {
-            $trimmed = ltrim($line);
-
-            if ($trimmed === '' || str_starts_with($trimmed, ';') || str_starts_with($trimmed, '#')) {
-                continue;
-            }
-
-            // Account directive: account <name> [; optional comment]
-            if (preg_match('/^(\s*account\s+)(\S+)(.*)$/', $line, $m)) {
-                $replaced = self::applyAccountRename($m[2], $old, $oldColon, $newName);
-                if ($replaced !== null) {
-                    $line = $m[1].$replaced.$m[3];
-                    $directivesChanged++;
-                }
-
-                continue;
-            }
-
-            // Posting line: indented, optional status marker, then account name
-            if (preg_match('/^(\s+)([!*]\s*)?([a-z][a-z0-9:-]*)(\s{2,}.*|\s*$)/', $line, $m)) {
-                $replaced = self::applyAccountRename($m[3], $old, $oldColon, $newName);
-                if ($replaced !== null) {
-                    $line = $m[1].($m[2] ?? '').$replaced.$m[4];
-                    $postingsChanged++;
-                }
-            }
-        }
-        unset($line);
-
-        return [
-            'text' => implode("\n", $lines),
-            'directivesChanged' => $directivesChanged,
-            'postingsChanged' => $postingsChanged,
-        ];
-    }
-
-    /**
-     * If $account matches $old exactly or is a child of $old, return the renamed version.
-     */
-    private static function applyAccountRename(string $account, string $old, string $oldColon, string $newName): ?string
-    {
-        if ($account === $old) {
-            return $newName;
-        }
-
-        if (str_starts_with($account, $oldColon)) {
-            return $newName.substr($account, strlen($old));
-        }
-
-        return null;
-    }
-
-    /**
      * Insert an `account` directive into the journal if the account doesn't already exist.
      *
      * The entire read → duplicate-check → modify → write sequence runs under a
@@ -507,7 +430,7 @@ class JournalService
                 return ['ok' => true, 'account' => $fullName, 'message' => 'Already exists'];
             }
 
-            $modified = $this->insertAccountLine($plainText, $fullName);
+            $modified = JournalTextTransformer::insertAccountLine($plainText, $fullName);
             $result = $this->commitWrite($journalFile, $modified);
 
             if (! $result['ok']) {
@@ -516,51 +439,6 @@ class JournalService
 
             return ['ok' => true, 'account' => $fullName];
         });
-    }
-
-    /**
-     * Insert an `account` directive line into journal text.
-     * Places it inside a `; Accounts` section (created if missing),
-     * after the header block (commodity/D lines).
-     */
-    private function insertAccountLine(string $plainText, string $fullName): string
-    {
-        $newLine = 'account '.$fullName;
-        $lines = explode("\n", $plainText);
-
-        $insertAfter = -1;
-        $accountsSectionAt = -1;
-        $accountsSectionEnd = -1;
-
-        foreach ($lines as $i => $line) {
-            $trimmed = ltrim($line);
-
-            if (str_starts_with($trimmed, 'commodity ') || str_starts_with($trimmed, 'D ')) {
-                $insertAfter = $i;
-            }
-
-            if ($trimmed === '; Accounts') {
-                $accountsSectionAt = $i;
-            }
-
-            if ($accountsSectionAt >= 0 && $i > $accountsSectionAt) {
-                if (str_starts_with($trimmed, 'account ')) {
-                    $accountsSectionEnd = $i;
-                } elseif ($trimmed !== '' && ! str_starts_with($trimmed, 'account ')) {
-                    break;
-                }
-            }
-        }
-
-        if ($accountsSectionAt >= 0) {
-            $pos = $accountsSectionEnd >= 0 ? $accountsSectionEnd + 1 : $accountsSectionAt + 1;
-            array_splice($lines, $pos, 0, [$newLine]);
-        } else {
-            $pos = $insertAfter + 1;
-            array_splice($lines, $pos, 0, ['', '; Accounts', $newLine]);
-        }
-
-        return implode("\n", $lines);
     }
 
     /**
