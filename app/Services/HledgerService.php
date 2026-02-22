@@ -25,11 +25,6 @@ class HledgerService
         $this->transactionsParser = new TransactionsParser($this->runner, $this->formatter);
     }
 
-    private function runHledger(array $args): array
-    {
-        return $this->runner->run($args);
-    }
-
     /**
      * Validate a journal file using `hledger check`.
      *
@@ -37,7 +32,7 @@ class HledgerService
      */
     public function validate(string $path): array
     {
-        $run = $this->runHledger(['hledger', '-f', $path, 'check']);
+        $run = $this->runner->run(['hledger', '-f', $path, 'check']);
 
         return [
             'ok' => $run['ok'],
@@ -53,7 +48,7 @@ class HledgerService
      */
     public function getAccounts(string $path): array
     {
-        $run = $this->runHledger(['hledger', '-f', $path, 'accounts']);
+        $run = $this->runner->run(['hledger', '-f', $path, 'accounts']);
 
         if (! $run['ok']) {
             return [
@@ -169,7 +164,6 @@ class HledgerService
     {
         return $this->formatter->extractAmountDetail($amounts);
     }
-
 
     /**
      * List transactions using `hledger print -O json`.
