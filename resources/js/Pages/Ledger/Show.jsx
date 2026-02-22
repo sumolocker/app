@@ -3,10 +3,12 @@ import { Head, usePage } from "@inertiajs/react";
 import JournalEditor from "@/Components/JournalEditor";
 import BalancePanel from "@/Components/BalancePanel";
 import JournalPageHeader from "@/Components/JournalPageHeader";
+import Modal from "@/Components/Modal";
 
 export default function Show({
     journalFile,
     content: initialContent,
+    contentHash,
     balances: initialBalances,
     ok: initialOk,
     stderr: initialStderr,
@@ -14,6 +16,7 @@ export default function Show({
     const flash = usePage().props.flash;
     const [flashMsg, setFlashMsg] = useState(flash?.success ?? null);
     const [content, setContent] = useState(initialContent ?? "");
+    const [baseHash, setBaseHash] = useState(contentHash ?? null);
     const [balances, setBalances] = useState(initialBalances ?? []);
     const [balanceError, setBalanceError] = useState(
         initialOk === false ? initialStderr || "Balance fetch failed." : null,
@@ -21,6 +24,8 @@ export default function Show({
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState(null);
     const [saved, setSaved] = useState(false);
+    const [conflict, setConflict] = useState(false);
+    const [copied, setCopied] = useState(false);
 
     useEffect(() => {
         if (!flashMsg) return;
@@ -48,14 +53,20 @@ export default function Show({
                             ?.content ?? "",
                     Accept: "application/json",
                 },
-                body: JSON.stringify({ content }),
+                body: JSON.stringify({ content, base_hash: baseHash }),
             });
 
             const json = await res.json();
 
+            if (res.status === 409 && json.conflict) {
+                setConflict(true);
+                return;
+            }
+
             if (json.ok) {
                 setBalances(json.balances ?? []);
                 setBalanceError(json.stderr ? json.stderr : null);
+                setBaseHash(json.contentHash ?? baseHash);
                 setSaved(true);
             } else {
                 setError(json.stderr ?? "Unknown error.");
@@ -64,6 +75,26 @@ export default function Show({
             setError(e.message);
         } finally {
             setSaving(false);
+        }
+    }
+
+    async function handleCopyChanges() {
+        try {
+            await navigator.clipboard.writeText(content);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 3000);
+        } catch {
+            const ta = document.createElement("textarea");
+            ta.value = content;
+            ta.style.cssText = "position:fixed;left:-9999px";
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            setCopied(true);
+            setTimeout(() => {
+                document.body.removeChild(ta);
+                setCopied(false);
+            }, 5000);
         }
     }
 
@@ -120,6 +151,29 @@ export default function Show({
                     <JournalEditor content={content} onChange={handleChange} />
                 </div>
             </div>
+
+            <Modal show={conflict} maxWidth="sm" panelClassName="border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+                <div className="p-6">
+                    <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">Conflict</h2>
+                    <p className="mb-4 text-xs text-gray-600 dark:text-gray-400">
+                        This journal was changed in another tab or session. Your unsaved changes are still in the editor.
+                    </p>
+                    <div className="flex items-center justify-end gap-2">
+                        <button
+                            onClick={handleCopyChanges}
+                            className="rounded px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                            {copied ? "Copied!" : "Copy my changes"}
+                        </button>
+                        <button
+                            onClick={() => window.location.reload()}
+                            className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500"
+                        >
+                            Reload latest
+                        </button>
+                    </div>
+                </div>
+            </Modal>
         </>
     );
 }

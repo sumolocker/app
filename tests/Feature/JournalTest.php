@@ -138,6 +138,66 @@ class JournalTest extends TestCase
         $response->assertJson(['ok' => true]);
     }
 
+    // ── Optimistic concurrency ──────────────────────────────────────
+
+    public function test_update_with_stale_hash_returns_409_conflict(): void
+    {
+        $hashA = hash('sha256', $this->validContent);
+
+        $contentB = $this->validContent
+            . "\n2026-03-01 Second edit\n  assets:cash  10.00 GBP\n  equity:opening-balances  -10.00 GBP\n";
+
+        $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), ['content' => $contentB]);
+
+        $contentC = $this->validContent
+            . "\n2026-03-02 Third edit\n  assets:cash  20.00 GBP\n  equity:opening-balances  -20.00 GBP\n";
+
+        $response = $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content'   => $contentC,
+                'base_hash' => $hashA,
+            ]);
+
+        $response->assertStatus(409);
+        $response->assertJson(['ok' => false, 'conflict' => true]);
+        $this->assertNotNull($response->json('latestHash'));
+
+        $current = $this->actingAs($this->user)
+            ->get(route('journals.download', $this->journal))
+            ->getContent();
+
+        $this->assertStringContains('Second edit', $current);
+        $this->assertFalse(str_contains($current, 'Third edit'));
+    }
+
+    public function test_update_with_correct_hash_succeeds(): void
+    {
+        $hashA = hash('sha256', $this->validContent);
+
+        $contentB = $this->validContent
+            . "\n2026-03-01 Edit with hash\n  assets:cash  10.00 GBP\n  equity:opening-balances  -10.00 GBP\n";
+
+        $response = $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content'   => $contentB,
+                'base_hash' => $hashA,
+            ]);
+
+        $response->assertStatus(200);
+        $response->assertJson(['ok' => true]);
+
+        $newHash = $response->json('contentHash');
+        $this->assertNotNull($newHash);
+        $this->assertEquals(64, strlen($newHash));
+
+        $downloaded = $this->actingAs($this->user)
+            ->get(route('journals.download', $this->journal))
+            ->getContent();
+
+        $this->assertEquals($newHash, hash('sha256', $downloaded));
+    }
+
     // ── Rename account ────────────────────────────────────────────────
 
     public function test_rename_account_replaces_directive_and_postings(): void
@@ -452,6 +512,154 @@ class JournalTest extends TestCase
         ]);
 
         $response->assertRedirect('/login');
+    }
+
+    // ── Edge-case hardening ────────────────────────────────────────
+
+    public function test_save_without_base_hash_succeeds(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content' => $this->validContent,
+            ]);
+
+        $response->assertStatus(200);
+        $response->assertJson(['ok' => true]);
+        $this->assertNotNull($response->json('contentHash'));
+    }
+
+    public function test_save_with_invalid_base_hash_length_returns_422(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content'   => $this->validContent,
+                'base_hash' => 'tooshort',
+            ]);
+
+        $response->assertStatus(422);
+    }
+
+    public function test_import_strips_utf8_bom(): void
+    {
+        $bom     = "\xEF\xBB\xBF";
+        $content = $bom . JournalDefaults::content('BOM Test');
+        $file    = UploadedFile::fake()->createWithContent('bom.journal', $content);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.import'), [
+                'name' => 'BOM Journal',
+                'file' => $file,
+            ]);
+
+        $response->assertStatus(200);
+        $response->assertJson(['ok' => true]);
+
+        $journalId  = $response->json('journalId');
+        $downloaded = $this->actingAs($this->user)
+            ->get(route('journals.download', $journalId))
+            ->getContent();
+
+        $this->assertFalse(str_starts_with($downloaded, $bom), 'BOM should be stripped');
+    }
+
+    public function test_import_allows_commented_include(): void
+    {
+        $content = JournalDefaults::content('Comment Test')
+            . "\n; include other.journal\n# include another.journal\n";
+        $file = UploadedFile::fake()->createWithContent('commented.journal', $content);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.import'), [
+                'name' => 'Commented Include',
+                'file' => $file,
+            ]);
+
+        $response->assertStatus(200);
+        $response->assertJson(['ok' => true]);
+    }
+
+    public function test_import_normalizes_crlf(): void
+    {
+        $lfContent   = JournalDefaults::content('CRLF Test');
+        $crlfContent = str_replace("\n", "\r\n", $lfContent);
+        $file        = UploadedFile::fake()->createWithContent('crlf.journal', $crlfContent);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.import'), [
+                'name' => 'CRLF Journal',
+                'file' => $file,
+            ]);
+
+        $response->assertStatus(200);
+
+        $journalId  = $response->json('journalId');
+        $downloaded = $this->actingAs($this->user)
+            ->get(route('journals.download', $journalId))
+            ->getContent();
+
+        $this->assertFalse(str_contains($downloaded, "\r"), 'CRLF should be normalized to LF');
+    }
+
+    public function test_replace_invalid_does_not_overwrite(): void
+    {
+        $originalContent = $this->actingAs($this->user)
+            ->get(route('journals.download', $this->journal))
+            ->getContent();
+
+        $badContent = "2026-01-01 Broken\n  assets:cash  100 GBP\n";
+        $file       = UploadedFile::fake()->createWithContent('bad.journal', $badContent);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.import.replace', $this->journal), [
+                'file'    => $file,
+                'confirm' => 'REPLACE',
+            ]);
+
+        $response->assertStatus(422);
+        $response->assertJson(['ok' => false]);
+
+        $afterContent = $this->actingAs($this->user)
+            ->get(route('journals.download', $this->journal))
+            ->getContent();
+
+        $this->assertEquals($originalContent, $afterContent);
+    }
+
+    public function test_rename_collision_rejected(): void
+    {
+        $content = $this->validContent . "\n"
+            . "account assets:bank:old\n"
+            . "account assets:bank:new\n\n"
+            . "2026-01-01 Deposit\n"
+            . "  assets:bank:old  100.00 GBP\n"
+            . "  equity:opening-balances  -100.00 GBP\n";
+
+        $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), ['content' => $content]);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.accounts.rename', $this->journal), [
+                'old'     => 'assets:bank:old',
+                'newLeaf' => 'new',
+            ]);
+
+        $response->assertStatus(422);
+        $this->assertStringContains('already exists', $response->json('stderr'));
+    }
+
+    public function test_import_accepts_mixed_case_extension(): void
+    {
+        $content = JournalDefaults::content('Case Test');
+        $file    = UploadedFile::fake()->createWithContent('test.JOURNAL', $content);
+
+        $response = $this->actingAs($this->user)
+            ->postJson(route('journals.import'), [
+                'name' => 'Mixed Case Ext',
+                'file' => $file,
+            ]);
+
+        $response->assertStatus(200);
+        $response->assertJson(['ok' => true]);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────

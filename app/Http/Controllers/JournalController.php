@@ -79,11 +79,13 @@ class JournalController extends Controller
         $this->authorize('view', $journal);
 
         $plainText     = $this->journals->read($journal);
+        $content       = $plainText !== '' ? $plainText : JournalDefaults::content($journal->name);
         $balanceResult = $this->journals->getBalances($journal);
 
         return Inertia::render('Ledger/Show', [
             'journalFile' => $journal->only('id', 'name'),
-            'content'     => $plainText !== '' ? $plainText : JournalDefaults::content($journal->name),
+            'content'     => $content,
+            'contentHash' => hash('sha256', $content),
             'balances'    => $balanceResult['balances'],
             'ok'          => $balanceResult['ok'],
             'stderr'      => $balanceResult['stderr'],
@@ -95,10 +97,24 @@ class JournalController extends Controller
         $this->authorize('update', $journal);
 
         $validated = $request->validate([
-            'content' => ['required', 'string'],
+            'content'   => ['required', 'string'],
+            'base_hash' => ['sometimes', 'nullable', 'string', 'size:64'],
         ]);
 
-        $result = $this->journals->write($journal, $validated['content']);
+        $result = $this->journals->write(
+            $journal,
+            $validated['content'],
+            $validated['base_hash'] ?? null,
+        );
+
+        if ($result['conflict'] ?? false) {
+            return response()->json([
+                'ok'         => false,
+                'conflict'   => true,
+                'message'    => $result['message'],
+                'latestHash' => $result['latestHash'],
+            ], 409);
+        }
 
         if (! $result['ok']) {
             return response()->json([
@@ -110,9 +126,10 @@ class JournalController extends Controller
         $balanceResult = $this->journals->getBalances($journal);
 
         return response()->json([
-            'ok'       => true,
-            'balances' => $balanceResult['balances'],
-            'stderr'   => $balanceResult['stderr'],
+            'ok'          => true,
+            'balances'    => $balanceResult['balances'],
+            'stderr'      => $balanceResult['stderr'],
+            'contentHash' => $result['contentHash'],
         ]);
     }
 
@@ -351,7 +368,7 @@ class JournalController extends Controller
      */
     private function validatedUploadToString(UploadedFile $file): string
     {
-        $content = $file->get();
+        $content = JournalService::normalizePlaintext($file->get());
 
         if (! mb_check_encoding($content, 'UTF-8')) {
             throw new HttpResponseException(response()->json([

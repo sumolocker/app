@@ -29,13 +29,36 @@ class JournalService
     /**
      * Validate plaintext with hledger, then encrypt and atomically commit.
      *
-     * @return array{ok: bool, exitCode: int, stderr: string}
+     * When $baseHash is provided (editor save), the current journal hash is
+     * checked inside the lock. If it doesn't match, a conflict result is
+     * returned without writing. Other callers (import, replace, account ops)
+     * pass null and skip the check.
+     *
+     * @return array{ok: bool, exitCode?: int, stderr?: string, conflict?: bool, contentHash?: string}
      */
-    public function write(JournalFile $journalFile, string $plainText): array
+    public function write(JournalFile $journalFile, string $plainText, ?string $baseHash = null): array
     {
         $this->assertPathSafe($journalFile->encrypted_path);
 
-        return $this->withJournalLock($journalFile, function () use ($journalFile, $plainText) {
+        return $this->withJournalLock($journalFile, function () use ($journalFile, $plainText, $baseHash) {
+            if ($baseHash !== null) {
+                $journalFile->refresh();
+                $currentHash = $journalFile->content_hash;
+
+                if ($currentHash === null) {
+                    $currentHash = hash('sha256', $this->read($journalFile));
+                }
+
+                if ($baseHash !== $currentHash) {
+                    return [
+                        'ok'         => false,
+                        'conflict'   => true,
+                        'message'    => 'Journal changed in another session.',
+                        'latestHash' => $currentHash,
+                    ];
+                }
+            }
+
             return $this->commitWrite($journalFile, $plainText);
         });
     }
@@ -70,6 +93,8 @@ class JournalService
      */
     private function commitWrite(JournalFile $journalFile, string $plainText): array
     {
+        $plainText = self::normalizePlaintext($plainText);
+
         $tmpRelPath    = 'tmp/' . Str::uuid() . '.journal';
         $tmpAbsPath    = Storage::path($tmpRelPath);
         $encTmpRelPath = null;
@@ -96,13 +121,14 @@ class JournalService
             rename(Storage::path($encTmpRelPath), Storage::path($journalFile->encrypted_path));
             $encTmpRelPath = null;
 
+            $newHash = hash('sha256', $plainText);
             $journalFile->update([
-                'content_hash'              => hash('sha256', $plainText),
+                'content_hash'              => $newHash,
                 'last_validated_at'         => now(),
                 'last_validation_exit_code' => 0,
             ]);
 
-            return $result;
+            return array_merge($result, ['contentHash' => $newHash]);
         } finally {
             if (file_exists($tmpAbsPath)) {
                 unlink($tmpAbsPath);
@@ -586,5 +612,22 @@ class JournalService
         if ($base === false || ! str_starts_with($resolved, $base . DIRECTORY_SEPARATOR)) {
             throw new RuntimeException('Journal path escapes storage: ' . $path);
         }
+    }
+
+    /**
+     * Strip UTF-8 BOM and normalize line endings to LF.
+     *
+     * Applied in commitWrite() so all write paths (editor save, import,
+     * replace, account ops) produce consistent content and hashes.
+     */
+    public static function normalizePlaintext(string $text): string
+    {
+        if (str_starts_with($text, "\xEF\xBB\xBF")) {
+            $text = substr($text, 3);
+        }
+
+        $text = str_replace("\r\n", "\n", $text);
+
+        return str_replace("\r", "\n", $text);
     }
 }

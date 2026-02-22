@@ -22,10 +22,11 @@ Phase 1 (sub-phases 1a through 1e) shipped a non-opinionated, hledger-powered do
 1. **Journal-only finance** — no DB tables for transactions, accounts, balances, or journals. `journal_files` stores only metadata (id, user_id, name, encrypted_path, timestamps).
 2. **Atomic writes** — per-journal flock -> temp plaintext (0600) -> `hledger check` -> encrypt -> atomic rename -> cleanup in `finally`.
 3. **hledger validation** — if `hledger check` fails, stderr is returned verbatim and the journal is NOT committed.
-4. **Include ban on uploads** — `preg_match('/^include\s+/m', $content)` rejects any uploaded file containing `include` directives to prevent hledger from reading arbitrary files.
-5. **Authorization** — `JournalFilePolicy` enforced via `$this->authorize()` on every controller action.
-6. **No shell interpolation** — all `Process` calls use args arrays with `LANG=C.UTF-8` and `LC_ALL=C.UTF-8`, 30s timeout.
-7. **Path traversal prevention** — string-level guards plus realpath containment under `storage/app/private/journals`.
+4. **Include ban on uploads** — `preg_match('/^include\s+/m', $content)` rejects any uploaded file containing column-0 `include` directives to prevent hledger from reading arbitrary files on the server. Indented `include` (e.g. inside postings) and commented `include` (lines starting with `;` or `#`) are treated as plain text and are not blocked.
+5. **Content normalization** — all writes strip UTF-8 BOM and normalize line endings to LF (via `JournalService::normalizePlaintext()`). This ensures consistent hashing and prevents CRLF/BOM-related edge cases across editor saves, imports, replacements, and account operations.
+6. **Authorization** — `JournalFilePolicy` enforced via `$this->authorize()` on every controller action.
+7. **No shell interpolation** — all `Process` calls use args arrays with `LANG=C.UTF-8` and `LC_ALL=C.UTF-8`, 30s timeout.
+8. **Path traversal prevention** — string-level guards plus realpath containment under `storage/app/private/journals`.
 
 ## Key routes
 
