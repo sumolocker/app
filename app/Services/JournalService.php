@@ -115,6 +115,7 @@ class JournalService
             $encryptedContent = Crypt::encryptString($plainText);
             $encTmpRelPath = 'tmp/'.Str::uuid().'.enc';
             Storage::put($encTmpRelPath, $encryptedContent);
+            chmod(Storage::path($encTmpRelPath), 0600);
 
             $targetDir = dirname(Storage::path($journalFile->encrypted_path));
             if (! is_dir($targetDir)) {
