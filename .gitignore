@@ -17,6 +17,7 @@ Thumbs.db
 /.phpunit.cache
 
 # Editors / IDEs
+/.cursor
 /.fleet
 /.idea
 /.vscode
@@ -60,7 +61,10 @@ Thumbs.db
 Homestead.json
 Homestead.yaml
 
-# Laravel Boost
+# Superseded dev docs (kept locally, not distributed)
+/docs/
+/RELEASE-PHASE-1.md
+
 # Laravel Boost (regeneratable)
 .mcp.json
 boost.json
