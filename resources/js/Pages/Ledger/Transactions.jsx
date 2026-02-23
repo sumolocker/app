@@ -1,6 +1,7 @@
 import { Head, router } from "@inertiajs/react";
 import { useMemo, useState } from "react";
 import JournalPageHeader from "@/Components/JournalPageHeader";
+import Modal from "@/Components/Modal";
 import NewTransactionModal from "@/Components/NewTransactionModal";
 import WarningPill from "@/Components/WarningPill";
 import useDateInputGuard from "@/Hooks/useDateInputGuard";
@@ -22,6 +23,9 @@ export default function Transactions({
     const [showTxModal, setShowTxModal] = useState(false);
     const [search, setSearch] = useState(q ?? "");
     const [accountType, setAccountType] = useState("All");
+    const [deleting, setDeleting] = useState(null);
+    const [deleteError, setDeleteError] = useState(null);
+    const [deleteLoading, setDeleteLoading] = useState(false);
 
     const filteredTransactions = useMemo(() => {
         if (accountType === "All") return transactions;
@@ -62,6 +66,30 @@ export default function Transactions({
         router.get(route("journals.transactions", journalFile.id), {}, {
             preserveState: true,
         });
+    }
+
+    async function handleDelete() {
+        setDeleteLoading(true);
+        setDeleteError(null);
+        try {
+            const { data } = await window.axios.delete(
+                route("journals.transactions.delete", [journalFile.id, deleting]),
+            );
+            if (data.ok) {
+                setDeleting(null);
+                router.reload({
+                    only: ["transactions", "content", "contentHash", "balances", "ok", "stderr", "accounts", "commodity"],
+                });
+            } else {
+                setDeleteError(data.stderr || "Delete failed.");
+            }
+        } catch (err) {
+            setDeleteError(
+                err.response?.data?.stderr || err.response?.data?.message || err.message,
+            );
+        } finally {
+            setDeleteLoading(false);
+        }
     }
 
     const hasFilters = from || to || q;
@@ -201,7 +229,14 @@ export default function Transactions({
                                                 </div>
                                             </td>
                                             <td className="px-4 py-2 text-right">
-                                                {/* Actions placeholder for future Edit/Delete */}
+                                                {!txn.synthetic && (
+                                                    <button
+                                                        onClick={() => { setDeleting(txn.txId); setDeleteError(null); }}
+                                                        className="text-xs text-red-500 transition-colors hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}
@@ -221,6 +256,38 @@ export default function Transactions({
                     onClose={() => setShowTxModal(false)}
                 />
             )}
+
+            <Modal show={!!deleting} onClose={() => setDeleting(null)} maxWidth="sm"
+                panelClassName="border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">
+                <div className="p-6">
+                    <h2 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
+                        Delete transaction
+                    </h2>
+                    <p className="mb-4 text-xs text-gray-600 dark:text-gray-400">
+                        This will permanently remove the transaction from the journal. This cannot be undone.
+                    </p>
+                    {deleteError && (
+                        <div className="mb-3 rounded border border-red-300 bg-red-50 px-3 py-2 dark:border-red-800 dark:bg-red-950">
+                            <p className="text-xs text-red-600 dark:text-red-300">{deleteError}</p>
+                        </div>
+                    )}
+                    <div className="flex justify-end gap-2">
+                        <button
+                            onClick={() => setDeleting(null)}
+                            className="rounded px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            onClick={handleDelete}
+                            disabled={deleteLoading}
+                            className="rounded bg-red-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:opacity-50"
+                        >
+                            {deleteLoading ? "Deleting..." : "Delete"}
+                        </button>
+                    </div>
+                </div>
+            </Modal>
         </>
     );
 }

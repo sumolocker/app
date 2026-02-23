@@ -479,6 +479,38 @@ class JournalService
     }
 
     /**
+     * Remove a transaction block by its tx-id comment line.
+     *
+     * @return array{ok: bool, deleted?: bool, contentHash?: string, stderr?: string}
+     */
+    public function deleteTransaction(JournalFile $journalFile, string $txId): array
+    {
+        $this->assertPathSafe($journalFile->encrypted_path);
+
+        return $this->withJournalLock($journalFile, function () use ($journalFile, $txId) {
+            $plainText = $this->read($journalFile);
+
+            if ($plainText === '') {
+                return ['ok' => false, 'stderr' => 'Journal is empty.'];
+            }
+
+            $result = JournalTextTransformer::removeTransactionByTxId($plainText, $txId);
+
+            if (! $result['deleted']) {
+                return ['ok' => false, 'stderr' => 'Transaction not found (tx-id missing). If this is an old transaction, run Tools → Backfill tx-id first.'];
+            }
+
+            $writeResult = $this->commitWrite($journalFile, $result['text']);
+
+            if (! $writeResult['ok']) {
+                return ['ok' => false, 'stderr' => $writeResult['stderr']];
+            }
+
+            return ['ok' => true, 'deleted' => true, 'contentHash' => $writeResult['contentHash'] ?? null];
+        });
+    }
+
+    /**
      * Insert an `account` directive into the journal if the account doesn't already exist.
      *
      * The entire read → duplicate-check → modify → write sequence runs under a

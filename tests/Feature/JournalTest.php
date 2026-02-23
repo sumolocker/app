@@ -1496,4 +1496,60 @@ class JournalTest extends TestCase
         $second->assertOk();
         $second->assertJson(['ok' => true, 'changedCount' => 0]);
     }
+
+    // ── Delete transaction ──────────────────────────────────────────
+
+    public function test_delete_transaction_removes_block_by_txid(): void
+    {
+        $txId1 = 'aaaaaaaa-1111-2222-3333-aaaaaaaaaaaa';
+        $txId2 = 'bbbbbbbb-1111-2222-3333-bbbbbbbbbbbb';
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount equity\naccount assets:bank\naccount expenses:rent\n\n"
+            ."2026-01-01 Opening\n"
+            ."    ; tx-id: {$txId1}\n"
+            ."    assets:bank  1,000.00 GBP\n"
+            ."    equity:opening-balances  -1,000.00 GBP\n\n"
+            ."2026-02-01 Rent\n"
+            ."    ; tx-id: {$txId2}\n"
+            ."    expenses:rent  500.00 GBP\n"
+            ."    assets:bank  -500.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->deleteJson(route('journals.transactions.delete', [$this->journal, $txId1]));
+
+        $response->assertOk();
+        $response->assertJson(['ok' => true, 'deleted' => true]);
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+        $this->assertStringNotContainsString($txId1, $plain);
+        $this->assertStringContainsString($txId2, $plain);
+        $this->assertStringContainsString('Rent', $plain);
+    }
+
+    public function test_delete_transaction_rejects_not_found(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->deleteJson(route('journals.transactions.delete', [
+                $this->journal,
+                '99999999-0000-0000-0000-999999999999',
+            ]));
+
+        $response->assertStatus(422);
+        $response->assertJson(['ok' => false]);
+        $this->assertStringContainsString('Transaction not found', $response->json('stderr'));
+    }
+
+    public function test_delete_transaction_rejects_invalid_txid(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->deleteJson(route('journals.transactions.delete', [
+                $this->journal,
+                'not-a-uuid',
+            ]));
+
+        $response->assertStatus(422);
+        $response->assertJson(['ok' => false, 'stderr' => 'Invalid tx-id format.']);
+    }
 }

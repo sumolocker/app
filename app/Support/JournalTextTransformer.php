@@ -299,4 +299,54 @@ class JournalTextTransformer
 
         return ['text' => implode("\n", $lines), 'changed' => $changed, 'skipped' => $skipped];
     }
+
+    /**
+     * Remove a transaction block identified by its tx-id comment line.
+     *
+     * A block starts at a date header at column 0 and includes all subsequent
+     * non-blank lines. One trailing blank separator is also removed to avoid
+     * leaving double blank lines.
+     *
+     * @return array{text: string, deleted: bool}
+     */
+    public static function removeTransactionByTxId(string $text, string $txId): array
+    {
+        $lines = explode("\n", $text);
+        $count = count($lines);
+        $txIdPattern = '/^\s*;\s*tx-id:\s*'.preg_quote($txId, '/').'\s*$/';
+        $headerPattern = '/^\d{4}[-\/.]\d{2}[-\/.]\d{2}\b/';
+
+        $blocks = [];
+        $blockStart = null;
+
+        for ($i = 0; $i < $count; $i++) {
+            if (preg_match($headerPattern, $lines[$i])) {
+                $blockStart = $i;
+            } elseif ($blockStart !== null && trim($lines[$i]) === '') {
+                $blocks[] = [$blockStart, $i - 1, $i];
+                $blockStart = null;
+            }
+        }
+        if ($blockStart !== null) {
+            $blocks[] = [$blockStart, $count - 1, null];
+        }
+
+        foreach ($blocks as [$start, $end, $blankLine]) {
+            for ($k = $start; $k <= $end; $k++) {
+                if (preg_match($txIdPattern, $lines[$k])) {
+                    $removeFrom = $start;
+                    $removeTo = $blankLine !== null ? $blankLine : $end;
+
+                    array_splice($lines, $removeFrom, $removeTo - $removeFrom + 1);
+
+                    $result = implode("\n", $lines);
+                    $result = preg_replace('/\n{3,}/', "\n\n", $result);
+
+                    return ['text' => $result, 'deleted' => true];
+                }
+            }
+        }
+
+        return ['text' => $text, 'deleted' => false];
+    }
 }

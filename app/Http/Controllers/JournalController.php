@@ -237,9 +237,19 @@ class JournalController extends Controller
 
     public function deleteTransaction(Request $request, JournalFile $journal, string $txId): JsonResponse
     {
-        $this->authorize('delete', $journal);
+        $this->authorize('update', $journal);
 
-        return response()->json(['ok' => false, 'message' => 'Not implemented yet.'], 501);
+        if (! preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $txId)) {
+            return response()->json(['ok' => false, 'stderr' => 'Invalid tx-id format.'], 422);
+        }
+
+        $result = $this->journals->deleteTransaction($journal, $txId);
+
+        if (! $result['ok']) {
+            return response()->json($result, 422);
+        }
+
+        return response()->json($result);
     }
 
     public function backfillTxIdPreview(Request $request, JournalFile $journal): JsonResponse
