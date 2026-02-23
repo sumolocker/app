@@ -57,4 +57,3 @@ There is no opinionated chart of accounts, no category dropdowns, and no auto-ba
 - **Node.js 22+** and npm for frontend build tooling.
 - **SQLite** is the default database. No external database server required.
 - The Laravel `APP_KEY` must be set (generated during install). This key encrypts all journal files — losing it means losing access to encrypted journals.
-

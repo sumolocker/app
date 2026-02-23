@@ -1,59 +1,80 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# SumoLocker
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A self-hosted, encrypted double-entry bookkeeping application powered by [hledger](https://hledger.org). Financial truth lives exclusively in plain-text `.journal` files -- never in a database.
 
-## About Laravel
+## What it does
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+SumoLocker gives you a web UI for managing hledger journals with encryption at rest and real-time validation. You type standard hledger journal syntax, and the app validates it with hledger itself before encrypting and committing.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+**Capabilities:**
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- Create, rename, and delete journals (each user can own multiple independent files)
+- Edit journals in a dual-pane view: CodeMirror 6 editor on the right, live account balances on the left
+- Create, edit, and delete transactions via structured forms (date, description, postings)
+- Balance Sheet and Income Statement reports with date filtering
+- Import/export journal files (with `include` directive blocking)
+- Account management: add new accounts, rename account leaf segments across the journal
+- Backfill tool to add `tx-id` comment lines to legacy transactions
+- Optimistic concurrency: second-tab edits trigger a visible "changed elsewhere" banner, never silent overwrites
+- Standard email/password authentication via Laravel Breeze
 
-## Learning Laravel
+There is no opinionated chart of accounts, no category dropdowns, and no auto-balancing. You type plain hledger syntax and get direct feedback from hledger.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+## Architecture
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+| Layer | Technology |
+|-------|------------|
+| Backend | Laravel 12, PHP 8.3 |
+| Frontend | React 18 via Inertia.js v2 |
+| Editor | CodeMirror 6 with custom hledger syntax highlighting |
+| Ledger engine | hledger CLI (invoked via Symfony Process, array args, no shell interpolation) |
+| Storage | AES-256-CBC encrypted `.journal.enc` files on disk (via Laravel `APP_KEY`) |
+| Database | SQLite -- stores only users, sessions, and journal file metadata (no financial data) |
+| Styling | Tailwind CSS v3 |
 
-## Laravel Sponsors
+## Threat model summary
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+**What is protected:**
 
-### Premium Partners
+- Journal contents are encrypted at rest with `Crypt::encryptString()` (AES-256-CBC). Plaintext only exists in memory and in short-lived temp files (0600, UUID-named, deleted in `finally` blocks).
+- Every encrypted file is 0600; every journal directory is 0700.
+- All writes are locked (per-journal `flock`), validated by hledger, and committed via atomic `rename()`.
+- Path traversal is blocked by `assertPathSafe()` (string guards + `realpath` containment).
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+**What is NOT protected against:**
 
-## Contributing
+- An attacker with root access to the server can read `APP_KEY` from `.env` and decrypt all journals.
+- Losing `APP_KEY` means losing access to all encrypted journals permanently.
+- hledger is trusted as a local binary; it is not sandboxed beyond process timeout and locale pinning.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+See [SECURITY.md](SECURITY.md) for the full security model.
 
-## Code of Conduct
+## Quick start
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+See [INSTALL.md](INSTALL.md) for full installation instructions.
 
-## Security Vulnerabilities
+```bash
+git clone <repo-url> sumolocker && cd sumolocker
+cp .env.example .env
+composer install
+php artisan key:generate
+php artisan migrate
+npm install && npm run build
+php artisan serve
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Documentation
+
+- [INSTALL.md](INSTALL.md) -- Installation and deployment
+- [OPERATIONS.md](OPERATIONS.md) -- Backup, restore, troubleshooting
+- [SECURITY.md](SECURITY.md) -- Security model and guarantees
+- [CHANGELOG.md](CHANGELOG.md) -- Release history
+- [LICENSE](LICENSE) -- MIT license
+- [LICENSE_NOTES.md](LICENSE_NOTES.md) -- Third-party license obligations
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) -- Third-party software notices
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+MIT. See [LICENSE](LICENSE).
+
+hledger is GPL-3.0-or-later and is invoked as a separate process (not linked). See [LICENSE_NOTES.md](LICENSE_NOTES.md) for details.

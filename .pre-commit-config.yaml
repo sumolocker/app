@@ -1,0 +1,46 @@
+repos:
+  # -- PHP ----------------------------------------------------------------
+  - repo: local
+    hooks:
+      - id: pint
+        name: Laravel Pint (PHP formatting)
+        entry: vendor/bin/pint --dirty
+        language: system
+        types: [php]
+        pass_filenames: false
+
+      - id: phpunit
+        name: PHPUnit (tests)
+        entry: php artisan test --compact
+        language: system
+        types: [php]
+        pass_filenames: false
+        stages: [pre-push]
+
+  # -- JS/JSX -------------------------------------------------------------
+  - repo: local
+    hooks:
+      - id: vite-build-check
+        name: Vite build check
+        entry: npx vite build --mode production
+        language: system
+        types_or: [javascript, jsx, css]
+        pass_filenames: false
+        stages: [pre-push]
+
+  # -- General hygiene ----------------------------------------------------
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+
+  # -- Secrets detection ---------------------------------------------------
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.3
+    hooks:
+      - id: gitleaks

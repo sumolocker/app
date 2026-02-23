@@ -1696,4 +1696,72 @@ class JournalTest extends TestCase
 
         $this->assertEquals($hashBefore, $this->journal->fresh()->content_hash);
     }
+
+    // ── Encrypted file permissions ──────────────────────────────────
+
+    public function test_encrypted_journal_file_has_0600_permissions(): void
+    {
+        $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content' => $this->validContent,
+                'contentHash' => $this->journal->content_hash,
+            ])
+            ->assertOk();
+
+        $absPath = Storage::path($this->journal->fresh()->encrypted_path);
+        $this->assertFileExists($absPath);
+
+        $perms = fileperms($absPath) & 0777;
+        $this->assertSame(0600, $perms, sprintf(
+            'Encrypted file should be 0600, got %04o',
+            $perms,
+        ));
+    }
+
+    public function test_encrypted_file_parent_directory_has_0700_permissions(): void
+    {
+        $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content' => $this->validContent,
+                'contentHash' => $this->journal->content_hash,
+            ])
+            ->assertOk();
+
+        $dir = dirname(Storage::path($this->journal->fresh()->encrypted_path));
+        $perms = fileperms($dir) & 0777;
+        $this->assertSame(0700, $perms, sprintf(
+            'Journal directory should be 0700, got %04o',
+            $perms,
+        ));
+    }
+
+    public function test_no_plaintext_temp_files_remain_after_write(): void
+    {
+        $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content' => $this->validContent,
+                'contentHash' => $this->journal->content_hash,
+            ])
+            ->assertOk();
+
+        $tmpDir = Storage::path('tmp');
+        $leftover = glob($tmpDir.'/*.journal');
+        $this->assertEmpty($leftover, 'Plaintext temp files were not cleaned up: '.implode(', ', $leftover));
+    }
+
+    public function test_no_encrypted_temp_files_remain_after_failed_write(): void
+    {
+        $invalid = "; broken\n2026-01-01 bad\n  assets:bank  100 GBP\n";
+        $this->actingAs($this->user)
+            ->putJson(route('journals.update', $this->journal), [
+                'content' => $invalid,
+                'contentHash' => $this->journal->content_hash,
+            ]);
+
+        $tmpDir = Storage::path('tmp');
+        $leftoverEnc = glob($tmpDir.'/*.enc');
+        $leftoverJournal = glob($tmpDir.'/*.journal');
+        $this->assertEmpty($leftoverEnc, 'Encrypted temp files were not cleaned up: '.implode(', ', $leftoverEnc));
+        $this->assertEmpty($leftoverJournal, 'Plaintext temp files were not cleaned up: '.implode(', ', $leftoverJournal));
+    }
 }

@@ -115,14 +115,19 @@ class JournalService
             $encryptedContent = Crypt::encryptString($plainText);
             $encTmpRelPath = 'tmp/'.Str::uuid().'.enc';
             Storage::put($encTmpRelPath, $encryptedContent);
-            chmod(Storage::path($encTmpRelPath), 0600);
+
+            $encTmpAbsPath = Storage::path($encTmpRelPath);
+            chmod($encTmpAbsPath, 0600);
 
             $targetDir = dirname(Storage::path($journalFile->encrypted_path));
             if (! is_dir($targetDir)) {
                 mkdir($targetDir, 0700, true);
             }
 
-            rename(Storage::path($encTmpRelPath), Storage::path($journalFile->encrypted_path));
+            // Belt-and-suspenders: guarantee 0600 immediately before the
+            // atomic rename so the final .journal.enc inherits it.
+            chmod($encTmpAbsPath, 0600);
+            rename($encTmpAbsPath, Storage::path($journalFile->encrypted_path));
             $encTmpRelPath = null;
 
             $newHash = hash('sha256', $plainText);
