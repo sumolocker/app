@@ -1375,4 +1375,134 @@ class JournalTest extends TestCase
         $txn = collect($props['transactions'])->firstWhere('txId', $txId);
         $this->assertFalse($txn['synthetic']);
     }
+
+    // ── Backfill tx-id ──────────────────────────────────────────────
+
+    public function test_preview_backfill_txid_returns_missing_count(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount equity\naccount assets:bank\n\n"
+            ."2026-01-01 Opening\n"
+            ."    ; tx-id: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n"
+            ."    assets:bank  1,000.00 GBP\n"
+            ."    equity:opening-balances  -1,000.00 GBP\n\n"
+            ."2026-02-01 Salary\n"
+            ."    assets:bank  500.00 GBP\n"
+            ."    equity:opening-balances  -500.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->getJson(route('journals.tools.backfillTxId', $this->journal));
+
+        $response->assertOk();
+        $response->assertJson(['ok' => true, 'missingCount' => 1]);
+        $this->assertCount(1, $response->json('preview'));
+        $this->assertEquals('2026-02-01', $response->json('preview.0.date'));
+    }
+
+    public function test_apply_backfill_txid_is_idempotent(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount equity\naccount assets:bank\n\n"
+            ."2026-01-01 Opening\n"
+            ."    assets:bank  1,000.00 GBP\n"
+            ."    equity:opening-balances  -1,000.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $first = $this->actingAs($this->user)
+            ->postJson(route('journals.tools.backfillTxId.apply', $this->journal));
+
+        $first->assertOk();
+        $first->assertJson(['ok' => true, 'changedCount' => 1]);
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+        $this->assertMatchesRegularExpression('/;\s*tx-id:\s*[0-9a-f-]{36}/', $plain);
+
+        $second = $this->actingAs($this->user)
+            ->postJson(route('journals.tools.backfillTxId.apply', $this->journal));
+
+        $second->assertOk();
+        $second->assertJson(['ok' => true, 'changedCount' => 0]);
+    }
+
+    public function test_apply_backfill_txid_preserves_existing(): void
+    {
+        $existingId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount equity\naccount assets:bank\n\n"
+            ."2026-01-01 Opening\n"
+            ."    ; tx-id: {$existingId}\n"
+            ."    assets:bank  1,000.00 GBP\n"
+            ."    equity:opening-balances  -1,000.00 GBP\n\n"
+            ."2026-02-01 Salary\n"
+            ."    assets:bank  500.00 GBP\n"
+            ."    equity:opening-balances  -500.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $this->actingAs($this->user)
+            ->postJson(route('journals.tools.backfillTxId.apply', $this->journal))
+            ->assertOk()
+            ->assertJson(['ok' => true, 'changedCount' => 1]);
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+
+        $this->assertStringContainsString('; tx-id: '.$existingId, $plain);
+
+        preg_match_all('/;\s*tx-id:\s*([0-9a-f-]{36})/', $plain, $matches);
+        $this->assertCount(2, $matches[1]);
+        $this->assertContains($existingId, $matches[1]);
+    }
+
+    public function test_backfill_txid_same_date_bare_and_described(): void
+    {
+        $bareId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+        $content = "; Test\ncommodity USD\nD 1,000.00 USD\n\n"
+            ."account assets\naccount assets:rent-received\naccount expenses\n"
+            ."account expenses:accounting\naccount expenses:cleaning\n"
+            ."account expenses:insurance\naccount expenses:other\n"
+            ."account income\naccount income:rent\naccount equity\n\n"
+            ."2026-02-22\n"
+            ."    assets:rent-received  -200.00 USD\n"
+            ."    expenses:accounting  200.00 USD\n"
+            ."    ; tx-id: {$bareId}\n\n"
+            ."2026-02-22 cleaning the house\n"
+            ."    assets:rent-received  -23.00 USD\n"
+            ."    expenses:cleaning  23.00 USD\n\n"
+            ."2026-02-22 insurance\n"
+            ."    income:rent  -100.00 USD\n"
+            ."    expenses:insurance  100.00 USD\n\n"
+            ."2026-02-22 cash handout\n"
+            ."    assets:rent-received  -1.00 USD\n"
+            ."    expenses:other  1.00 USD\n";
+
+        $this->saveJournalContent($content);
+
+        $preview = $this->actingAs($this->user)
+            ->getJson(route('journals.tools.backfillTxId', $this->journal));
+
+        $preview->assertOk();
+        $preview->assertJson(['ok' => true, 'missingCount' => 3]);
+
+        $apply = $this->actingAs($this->user)
+            ->postJson(route('journals.tools.backfillTxId.apply', $this->journal));
+
+        $apply->assertOk();
+        $apply->assertJson(['ok' => true, 'changedCount' => 3, 'skipped' => 0]);
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+
+        $this->assertStringContainsString('; tx-id: '.$bareId, $plain);
+
+        preg_match_all('/;\s*tx-id:\s*([0-9a-f-]{36})/', $plain, $matches);
+        $this->assertCount(4, $matches[1]);
+        $this->assertContains($bareId, $matches[1]);
+
+        $second = $this->actingAs($this->user)
+            ->postJson(route('journals.tools.backfillTxId.apply', $this->journal));
+        $second->assertOk();
+        $second->assertJson(['ok' => true, 'changedCount' => 0]);
+    }
 }

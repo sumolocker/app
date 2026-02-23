@@ -213,4 +213,90 @@ class JournalTextTransformer
 
         return implode("\n", $lines);
     }
+
+    /**
+     * Insert `; tx-id: <uuid>` into transaction blocks that lack one.
+     *
+     * Locates blocks by matching the header line (date + description) at column 0
+     * in the order provided by $missing. Handles duplicate date+description pairs
+     * via an occurrence counter. Idempotent: blocks already containing tx-id are skipped.
+     *
+     * @param  list<array{date: string, description: string, txId: string}>  $missing
+     * @return array{text: string, changed: int, skipped: int}
+     */
+    public static function backfillTxIds(string $text, array $missing): array
+    {
+        if ($missing === []) {
+            return ['text' => $text, 'changed' => 0, 'skipped' => 0];
+        }
+
+        $lines = explode("\n", $text);
+        $changed = 0;
+        $skipped = 0;
+        $seen = [];
+
+        foreach ($missing as $entry) {
+            $date = $entry['date'];
+            $desc = trim($entry['description'] ?? '');
+            $txId = $entry['txId'];
+
+            $key = $date.'|'.$desc;
+            $occurrence = ($seen[$key] ?? 0);
+            $seen[$key] = $occurrence + 1;
+
+            if ($desc === '') {
+                $headerPattern = '/^'.preg_quote($date, '/').'\s*$/';
+            } else {
+                $headerPattern = '/^'.preg_quote($date, '/').'\s+'.preg_quote($desc, '/').'\s*$/';
+            }
+
+            $found = false;
+            $current = 0;
+
+            for ($i = 0, $count = count($lines); $i < $count; $i++) {
+                if (! preg_match($headerPattern, $lines[$i])) {
+                    continue;
+                }
+
+                if ($current < $occurrence) {
+                    $current++;
+                    continue;
+                }
+
+                $blockStart = $i;
+                $blockEnd = $i;
+                for ($j = $i + 1; $j < $count; $j++) {
+                    if (trim($lines[$j]) === '') {
+                        break;
+                    }
+                    $blockEnd = $j;
+                }
+
+                $hasTxId = false;
+                for ($k = $blockStart; $k <= $blockEnd; $k++) {
+                    if (preg_match('/\btx-id:\s*\S+/', $lines[$k])) {
+                        $hasTxId = true;
+                        break;
+                    }
+                }
+
+                if ($hasTxId) {
+                    $found = true;
+                    break;
+                }
+
+                array_splice($lines, $blockEnd + 1, 0, ['    ; tx-id: '.$txId]);
+                $count++;
+                $changed++;
+                $found = true;
+                break;
+            }
+
+            if (! $found) {
+                $skipped++;
+            }
+        }
+
+        return ['text' => implode("\n", $lines), 'changed' => $changed, 'skipped' => $skipped];
+    }
 }

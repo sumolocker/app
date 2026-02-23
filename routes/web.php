@@ -37,6 +37,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('journals/{journal}/import/replace', [JournalController::class, 'importReplace'])
         ->name('journals.import.replace');
 
+    Route::get('journals/{journal}/tools/backfill-txid', [JournalController::class, 'backfillTxIdPreview'])
+        ->name('journals.tools.backfillTxId');
+    Route::post('journals/{journal}/tools/backfill-txid', [JournalController::class, 'backfillTxIdApply'])
+        ->name('journals.tools.backfillTxId.apply');
+
     Route::get('journals/{journal}/download', [JournalController::class, 'download'])
         ->name('journals.download');
 

@@ -242,6 +242,22 @@ class JournalController extends Controller
         return response()->json(['ok' => false, 'message' => 'Not implemented yet.'], 501);
     }
 
+    public function backfillTxIdPreview(Request $request, JournalFile $journal): JsonResponse
+    {
+        $this->authorize('update', $journal);
+
+        $limit = (int) $request->query('limit', 10);
+
+        return response()->json($this->journals->previewBackfillTxId($journal, $limit));
+    }
+
+    public function backfillTxIdApply(Request $request, JournalFile $journal): JsonResponse
+    {
+        $this->authorize('update', $journal);
+
+        return response()->json($this->journals->applyBackfillTxId($journal));
+    }
+
     public function accounts(JournalFile $journal): Response
     {
         $this->authorize('view', $journal);

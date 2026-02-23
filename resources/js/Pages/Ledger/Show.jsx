@@ -6,6 +6,7 @@ import JournalPageHeader from "@/Components/JournalPageHeader";
 import Modal from "@/Components/Modal";
 import NewTransactionModal from "@/Components/NewTransactionModal";
 import NewAccountModal from "@/Components/NewAccountModal";
+import BackfillTxIdModal from "@/Components/BackfillTxIdModal";
 import { copyToClipboard } from "@/Utils/clipboard";
 
 function FlashBanner({ message, onDismiss }) {
@@ -55,11 +56,13 @@ export default function Show({
     const [copied, setCopied] = useState(false);
     const [showTxModal, setShowTxModal] = useState(false);
     const [showAcctModal, setShowAcctModal] = useState(false);
+    const [showBackfillModal, setShowBackfillModal] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [pendingAction, setPendingAction] = useState(null);
+    const [pendingServerUpdate, setPendingServerUpdate] = useState(null);
     const [toolsOpen, setToolsOpen] = useState(false);
     const toolsRef = useRef(null);
-    const syncing = useRef(false);
+    const lastAppliedHash = useRef(contentHash ?? null);
 
     useEffect(() => {
         if (!flashMsg) return;
@@ -85,22 +88,38 @@ export default function Show({
         }
     }
 
-    useEffect(() => {
-        syncing.current = true;
-        setContent(initialContent ?? "");
-        setBaseHash(contentHash ?? null);
-        setBalances(initialBalances ?? []);
-        setBalanceError(initialOk === false ? (initialStderr || "Balance fetch failed.") : null);
+    function applyServerProps(props) {
+        setContent(props.content ?? "");
+        setBaseHash(props.contentHash ?? null);
+        setBalances(props.balances ?? []);
+        setBalanceError(props.ok === false ? (props.stderr || "Balance fetch failed.") : null);
+        lastAppliedHash.current = props.contentHash;
+        setPendingServerUpdate(null);
+        setDirty(false);
         setSaved(false);
         setError(null);
-        setDirty(false);
-        requestAnimationFrame(() => { syncing.current = false; });
+    }
+
+    useEffect(() => {
+        if (contentHash === lastAppliedHash.current) return;
+
+        if (!dirty) {
+            applyServerProps({
+                content: initialContent, contentHash,
+                balances: initialBalances, ok: initialOk, stderr: initialStderr,
+            });
+        } else {
+            setPendingServerUpdate({
+                content: initialContent, contentHash,
+                balances: initialBalances, ok: initialOk, stderr: initialStderr,
+            });
+        }
     }, [initialContent, contentHash, initialBalances, initialOk, initialStderr]);
 
     const handleChange = useCallback((value) => {
         setContent(value);
         setSaved(false);
-        if (!syncing.current) setDirty(true);
+        setDirty(true);
     }, []);
 
     async function handleSave() {
@@ -118,6 +137,8 @@ export default function Show({
                 setBalances(json.balances ?? []);
                 setBalanceError(json.balanceOk === false ? (json.stderr || "Balance fetch failed.") : null);
                 setBaseHash(json.contentHash ?? baseHash);
+                lastAppliedHash.current = json.contentHash ?? baseHash;
+                setPendingServerUpdate(null);
                 setSaved(true);
                 setDirty(false);
             } else {
@@ -174,6 +195,14 @@ export default function Show({
                         >
                             + Account
                         </button>
+                        <hr className="my-1 border-gray-200 dark:border-gray-700" />
+                        <button
+                            type="button"
+                            onClick={() => guardedOpen(() => setShowBackfillModal(true))}
+                            className="block w-full px-4 py-1.5 text-left text-xs text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                        >
+                            Backfill tx-id
+                        </button>
                     </div>
                 )}
             </div>
@@ -196,6 +225,31 @@ export default function Show({
             )}
 
             {error && <HledgerErrorBanner stderr={error} />}
+
+            {pendingServerUpdate && (
+                <div className="flex items-center justify-between border-b border-amber-300 bg-amber-50 px-4 py-2 dark:border-amber-700 dark:bg-amber-950">
+                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                        Journal changed elsewhere. Reload to update (discards unsaved edits).
+                        <span className="ml-1 font-normal text-amber-600 dark:text-amber-400">
+                            This can happen if you created a transaction, account, or edited in another tab.
+                        </span>
+                    </p>
+                    <div className="flex gap-2">
+                        <button
+                            onClick={() => setPendingServerUpdate(null)}
+                            className="text-xs text-amber-600 transition-colors hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-200"
+                        >
+                            Dismiss
+                        </button>
+                        <button
+                            onClick={() => applyServerProps(pendingServerUpdate)}
+                            className="text-xs font-semibold text-amber-700 transition-colors hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-100"
+                        >
+                            Reload
+                        </button>
+                    </div>
+                </div>
+            )}
 
             <div className="flex" style={{ height: "calc(100vh - 2.5rem)" }}>
                 <div className="w-[28rem] min-w-[20rem] shrink-0 overflow-auto border-r border-gray-200 bg-white text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100">
@@ -249,7 +303,13 @@ export default function Show({
                             Cancel
                         </button>
                         <button
-                            onClick={() => { const fn = pendingAction; setPendingAction(null); fn(); }}
+                            onClick={() => {
+                                const fn = pendingAction;
+                                setPendingAction(null);
+                                setDirty(false);
+                                if (pendingServerUpdate) applyServerProps(pendingServerUpdate);
+                                fn();
+                            }}
                             className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-indigo-500"
                         >
                             Continue
@@ -272,6 +332,13 @@ export default function Show({
                     journalId={journalFile.id}
                     reloadProps={['content', 'contentHash', 'balances', 'ok', 'stderr', 'accounts', 'commodity']}
                     onClose={() => setShowAcctModal(false)}
+                />
+            )}
+
+            {showBackfillModal && (
+                <BackfillTxIdModal
+                    journalId={journalFile.id}
+                    onClose={() => setShowBackfillModal(false)}
                 />
             )}
         </>

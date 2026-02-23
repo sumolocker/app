@@ -5,7 +5,7 @@ import {
     lineNumbers,
     highlightActiveLine,
 } from "@codemirror/view";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Annotation, Compartment, EditorState } from "@codemirror/state";
 import { catppuccinMocha, catppuccinLatte } from "@catppuccin/codemirror";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
@@ -239,6 +239,8 @@ function isDarkMode() {
     return document.documentElement.classList.contains("dark");
 }
 
+const programmatic = Annotation.define();
+
 /* ── Component ─────────────────────────────────────────────────── */
 
 export default function JournalEditor({ content, onChange }) {
@@ -264,7 +266,7 @@ export default function JournalEditor({ content, onChange }) {
                 highlightActiveLine(),
                 keymap.of([...defaultKeymap, ...historyKeymap]),
                 EditorView.updateListener.of((update) => {
-                    if (update.docChanged && onChange) {
+                    if (update.docChanged && onChange && !update.transactions.some(t => t.annotation(programmatic))) {
                         onChange(update.state.doc.toString());
                     }
                 }),
@@ -307,6 +309,7 @@ export default function JournalEditor({ content, onChange }) {
         if (current !== content) {
             view.dispatch({
                 changes: { from: 0, to: current.length, insert: content ?? "" },
+                annotations: programmatic.of(true),
             });
         }
     }, [content]);

@@ -516,6 +516,102 @@ class JournalService
     }
 
     /**
+     * Preview which transactions are missing tx-id comments.
+     *
+     * @return array{ok: bool, missingCount: int, preview: list<array{date: string, description: string}>, stderr?: string}
+     */
+    public function previewBackfillTxId(JournalFile $journalFile, int $limit = 10): array
+    {
+        $this->assertPathSafe($journalFile->encrypted_path);
+
+        return $this->withJournalLock($journalFile, function () use ($journalFile, $limit) {
+            $plainText = $this->read($journalFile);
+
+            if ($plainText === '') {
+                return ['ok' => true, 'missingCount' => 0, 'preview' => []];
+            }
+
+            $result = $this->withTempFileFromString($plainText, function (string $tmpPath) {
+                return $this->hledger->getTransactions($tmpPath);
+            });
+
+            if (! $result['ok']) {
+                return ['ok' => false, 'missingCount' => 0, 'preview' => [], 'stderr' => $result['stderr']];
+            }
+
+            $missing = array_filter($result['transactions'], fn ($t) => $t['synthetic'] === true);
+            $missing = array_values($missing);
+
+            $preview = array_map(
+                fn ($t) => ['date' => $t['date'], 'description' => $t['description']],
+                array_slice($missing, 0, $limit),
+            );
+
+            return ['ok' => true, 'missingCount' => count($missing), 'preview' => $preview];
+        });
+    }
+
+    /**
+     * Insert tx-id comment lines into transaction blocks that lack them.
+     *
+     * @return array{ok: bool, changedCount: int, skipped: int, contentHash?: string, stderr?: string}
+     */
+    public function applyBackfillTxId(JournalFile $journalFile): array
+    {
+        $this->assertPathSafe($journalFile->encrypted_path);
+
+        return $this->withJournalLock($journalFile, function () use ($journalFile) {
+            $plainText = $this->read($journalFile);
+
+            if ($plainText === '') {
+                return ['ok' => true, 'changedCount' => 0, 'skipped' => 0];
+            }
+
+            $result = $this->withTempFileFromString($plainText, function (string $tmpPath) {
+                return $this->hledger->getTransactions($tmpPath);
+            });
+
+            if (! $result['ok']) {
+                return ['ok' => false, 'changedCount' => 0, 'skipped' => 0, 'stderr' => $result['stderr']];
+            }
+
+            $missing = array_values(array_filter(
+                $result['transactions'],
+                fn ($t) => $t['synthetic'] === true,
+            ));
+
+            if ($missing === []) {
+                return ['ok' => true, 'changedCount' => 0, 'skipped' => 0, 'contentHash' => $journalFile->content_hash];
+            }
+
+            $entries = array_map(fn ($t) => [
+                'date' => $t['date'],
+                'description' => $t['description'],
+                'txId' => (string) Str::uuid(),
+            ], $missing);
+
+            $patch = JournalTextTransformer::backfillTxIds($plainText, $entries);
+
+            if ($patch['changed'] === 0) {
+                return ['ok' => true, 'changedCount' => 0, 'skipped' => $patch['skipped'], 'contentHash' => $journalFile->content_hash];
+            }
+
+            $writeResult = $this->commitWrite($journalFile, $patch['text']);
+
+            if (! $writeResult['ok']) {
+                return ['ok' => false, 'changedCount' => 0, 'skipped' => 0, 'stderr' => $writeResult['stderr']];
+            }
+
+            return [
+                'ok' => true,
+                'changedCount' => $patch['changed'],
+                'skipped' => $patch['skipped'],
+                'contentHash' => $writeResult['contentHash'] ?? null,
+            ];
+        });
+    }
+
+    /**
      * Decrypt journal to a temp file, run a callback, clean up.
      * Returns null if the journal is empty (no temp file created).
      */
