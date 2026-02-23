@@ -1552,4 +1552,148 @@ class JournalTest extends TestCase
         $response->assertStatus(422);
         $response->assertJson(['ok' => false, 'stderr' => 'Invalid tx-id format.']);
     }
+
+    // ── Edit transaction ────────────────────────────────────────────
+
+    public function test_update_transaction_replaces_block(): void
+    {
+        $txId = 'aaaaaaaa-1111-2222-3333-aaaaaaaaaaaa';
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount equity\naccount assets:bank\n\n"
+            ."2026-01-01 Opening\n"
+            ."    ; tx-id: {$txId}\n"
+            ."    assets:bank  1,000.00 GBP\n"
+            ."    equity:opening-balances  -1,000.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->patchJson(route('journals.transactions.update', [$this->journal, $txId]), [
+                'date' => '2026-01-15',
+                'description' => 'Revised opening',
+                'postings' => [
+                    ['account' => 'assets:bank', 'amount' => 2000],
+                    ['account' => 'equity:opening-balances', 'amount' => -2000],
+                ],
+            ]);
+
+        $response->assertOk();
+        $response->assertJson(['ok' => true]);
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+        $this->assertStringContainsString('2026-01-15 Revised opening', $plain);
+        $this->assertStringContainsString('; tx-id: '.$txId, $plain);
+        $this->assertStringContainsString('2,000.00', $plain);
+        $this->assertStringNotContainsString('2026-01-01 Opening', $plain);
+    }
+
+    public function test_update_transaction_preserves_sibling_blocks(): void
+    {
+        $txId1 = 'aaaaaaaa-1111-2222-3333-aaaaaaaaaaaa';
+        $txId2 = 'bbbbbbbb-1111-2222-3333-bbbbbbbbbbbb';
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount equity\naccount assets:bank\naccount expenses:rent\n\n"
+            ."2026-01-01 Opening\n"
+            ."    ; tx-id: {$txId1}\n"
+            ."    assets:bank  1,000.00 GBP\n"
+            ."    equity:opening-balances  -1,000.00 GBP\n\n"
+            ."2026-02-01 Rent\n"
+            ."    ; tx-id: {$txId2}\n"
+            ."    expenses:rent  500.00 GBP\n"
+            ."    assets:bank  -500.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $this->actingAs($this->user)
+            ->patchJson(route('journals.transactions.update', [$this->journal, $txId1]), [
+                'date' => '2026-01-15',
+                'description' => 'Revised',
+                'postings' => [
+                    ['account' => 'assets:bank', 'amount' => 800],
+                    ['account' => 'equity:opening-balances', 'amount' => -800],
+                ],
+            ])
+            ->assertOk();
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+        $this->assertStringContainsString('; tx-id: '.$txId2, $plain);
+        $this->assertStringContainsString('2026-02-01 Rent', $plain);
+        $this->assertStringContainsString('500.00', $plain);
+    }
+
+    public function test_update_transaction_rejects_not_found(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount equity\naccount assets:bank\n\n"
+            ."2026-01-01 Opening\n"
+            ."    ; tx-id: aaaaaaaa-1111-2222-3333-aaaaaaaaaaaa\n"
+            ."    assets:bank  1,000.00 GBP\n"
+            ."    equity:opening-balances  -1,000.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->patchJson(route('journals.transactions.update', [
+                $this->journal,
+                '99999999-0000-0000-0000-999999999999',
+            ]), [
+                'date' => '2026-01-01',
+                'description' => 'Test',
+                'postings' => [
+                    ['account' => 'assets:bank', 'amount' => 100],
+                    ['account' => 'equity:opening-balances', 'amount' => -100],
+                ],
+            ]);
+
+        $response->assertStatus(422);
+        $this->assertStringContainsString('Transaction not found', $response->json('stderr'));
+    }
+
+    public function test_update_transaction_rejects_invalid_txid(): void
+    {
+        $response = $this->actingAs($this->user)
+            ->patchJson(route('journals.transactions.update', [
+                $this->journal,
+                'not-a-uuid',
+            ]), [
+                'date' => '2026-01-01',
+                'description' => 'Test',
+                'postings' => [
+                    ['account' => 'assets:bank', 'amount' => 100],
+                    ['account' => 'equity:opening-balances', 'amount' => -100],
+                ],
+            ]);
+
+        $response->assertStatus(422);
+        $response->assertJson(['ok' => false, 'stderr' => 'Invalid tx-id format.']);
+    }
+
+    public function test_update_transaction_rejects_unbalanced(): void
+    {
+        $txId = 'aaaaaaaa-1111-2222-3333-aaaaaaaaaaaa';
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount equity\naccount assets:bank\n\n"
+            ."2026-01-01 Opening\n"
+            ."    ; tx-id: {$txId}\n"
+            ."    assets:bank  1,000.00 GBP\n"
+            ."    equity:opening-balances  -1,000.00 GBP\n";
+
+        $this->saveJournalContent($content);
+        $hashBefore = $this->journal->fresh()->content_hash;
+
+        $response = $this->actingAs($this->user)
+            ->patchJson(route('journals.transactions.update', [$this->journal, $txId]), [
+                'date' => '2026-01-01',
+                'description' => 'Unbalanced',
+                'postings' => [
+                    ['account' => 'assets:bank', 'amount' => 500],
+                    ['account' => 'equity:opening-balances', 'amount' => 500],
+                ],
+            ]);
+
+        $response->assertStatus(422);
+        $response->assertJson(['ok' => false]);
+
+        $this->assertEquals($hashBefore, $this->journal->fresh()->content_hash);
+    }
 }

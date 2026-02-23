@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import JournalPageHeader from "@/Components/JournalPageHeader";
 import Modal from "@/Components/Modal";
 import NewTransactionModal from "@/Components/NewTransactionModal";
+import EditTransactionModal from "@/Components/EditTransactionModal";
 import WarningPill from "@/Components/WarningPill";
 import useDateInputGuard from "@/Hooks/useDateInputGuard";
 
@@ -23,6 +24,7 @@ export default function Transactions({
     const [showTxModal, setShowTxModal] = useState(false);
     const [search, setSearch] = useState(q ?? "");
     const [accountType, setAccountType] = useState("All");
+    const [editing, setEditing] = useState(null);
     const [deleting, setDeleting] = useState(null);
     const [deleteError, setDeleteError] = useState(null);
     const [deleteLoading, setDeleteLoading] = useState(false);
@@ -230,12 +232,20 @@ export default function Transactions({
                                             </td>
                                             <td className="px-4 py-2 text-right">
                                                 {!txn.synthetic && (
-                                                    <button
-                                                        onClick={() => { setDeleting(txn.txId); setDeleteError(null); }}
-                                                        className="text-xs text-red-500 transition-colors hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
-                                                    >
-                                                        Delete
-                                                    </button>
+                                                    <div className="flex justify-end gap-2">
+                                                        <button
+                                                            onClick={() => setEditing(txn)}
+                                                            className="text-xs text-indigo-500 transition-colors hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+                                                        >
+                                                            Edit
+                                                        </button>
+                                                        <button
+                                                            onClick={() => { setDeleting(txn.txId); setDeleteError(null); }}
+                                                            className="text-xs text-red-500 transition-colors hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+                                                        >
+                                                            Delete
+                                                        </button>
+                                                    </div>
                                                 )}
                                             </td>
                                         </tr>
@@ -254,6 +264,16 @@ export default function Transactions({
                     commodity={commodity}
                     reloadProps={["transactions", "ok", "stderr", "accounts", "commodity"]}
                     onClose={() => setShowTxModal(false)}
+                />
+            )}
+
+            {editing && (
+                <EditTransactionModal
+                    journalId={journalFile.id}
+                    txn={editing}
+                    accounts={accounts}
+                    commodity={commodity}
+                    onClose={() => setEditing(null)}
                 />
             )}
 

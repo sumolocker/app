@@ -349,4 +349,47 @@ class JournalTextTransformer
 
         return ['text' => $text, 'deleted' => false];
     }
+
+    /**
+     * Replace a transaction block identified by its tx-id with a new block.
+     *
+     * The trailing blank separator is preserved (not consumed or doubled).
+     *
+     * @return array{text: string, replaced: bool}
+     */
+    public static function replaceTransactionByTxId(string $text, string $txId, string $newBlock): array
+    {
+        $lines = explode("\n", $text);
+        $count = count($lines);
+        $txIdPattern = '/^\s*;\s*tx-id:\s*'.preg_quote($txId, '/').'\s*$/';
+        $headerPattern = '/^\d{4}[-\/.]\d{2}[-\/.]\d{2}\b/';
+
+        $blocks = [];
+        $blockStart = null;
+
+        for ($i = 0; $i < $count; $i++) {
+            if (preg_match($headerPattern, $lines[$i])) {
+                $blockStart = $i;
+            } elseif ($blockStart !== null && trim($lines[$i]) === '') {
+                $blocks[] = [$blockStart, $i - 1];
+                $blockStart = null;
+            }
+        }
+        if ($blockStart !== null) {
+            $blocks[] = [$blockStart, $count - 1];
+        }
+
+        foreach ($blocks as [$start, $end]) {
+            for ($k = $start; $k <= $end; $k++) {
+                if (preg_match($txIdPattern, $lines[$k])) {
+                    $newLines = explode("\n", $newBlock);
+                    array_splice($lines, $start, $end - $start + 1, $newLines);
+
+                    return ['text' => implode("\n", $lines), 'replaced' => true];
+                }
+            }
+        }
+
+        return ['text' => $text, 'replaced' => false];
+    }
 }

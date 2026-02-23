@@ -511,6 +511,60 @@ class JournalService
     }
 
     /**
+     * Replace a transaction block by tx-id with a newly rendered block.
+     *
+     * @return array{ok: bool, contentHash?: string, stderr?: string}
+     */
+    public function updateTransaction(JournalFile $journalFile, string $txId, array $tx): array
+    {
+        $this->assertPathSafe($journalFile->encrypted_path);
+
+        return $this->withJournalLock($journalFile, function () use ($journalFile, $txId, $tx) {
+            $plainText = $this->read($journalFile);
+
+            if ($plainText === '') {
+                return ['ok' => false, 'stderr' => 'Journal is empty.'];
+            }
+
+            $existing = $this->withTempFileFromString($plainText, function (string $tmpPath) {
+                return $this->hledger->getAccounts($tmpPath);
+            });
+
+            if ($existing['ok']) {
+                foreach ($tx['postings'] as $posting) {
+                    if (! in_array($posting['account'], $existing['accounts'], true)) {
+                        return ['ok' => false, 'stderr' => 'Unknown account: '.$posting['account']];
+                    }
+                }
+            }
+
+            $style = JournalTextTransformer::parseDDirective($plainText);
+
+            $newBlock = JournalTextTransformer::renderTransaction(
+                $tx,
+                $style['commodity'],
+                $style['side'],
+                $style['spaced'],
+                $txId,
+            );
+
+            $result = JournalTextTransformer::replaceTransactionByTxId($plainText, $txId, $newBlock);
+
+            if (! $result['replaced']) {
+                return ['ok' => false, 'stderr' => 'Transaction not found (tx-id missing). If this is an old transaction, run Tools → Backfill tx-id first.'];
+            }
+
+            $writeResult = $this->commitWrite($journalFile, $result['text']);
+
+            if (! $writeResult['ok']) {
+                return ['ok' => false, 'stderr' => $writeResult['stderr']];
+            }
+
+            return ['ok' => true, 'contentHash' => $writeResult['contentHash'] ?? null];
+        });
+    }
+
+    /**
      * Insert an `account` directive into the journal if the account doesn't already exist.
      *
      * The entire read → duplicate-check → modify → write sequence runs under a

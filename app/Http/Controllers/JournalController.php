@@ -232,7 +232,29 @@ class JournalController extends Controller
     {
         $this->authorize('update', $journal);
 
-        return response()->json(['ok' => false, 'message' => 'Not implemented yet.'], 501);
+        if (str_starts_with($txId, '_')) {
+            return response()->json(['ok' => false, 'stderr' => 'Synthetic transaction cannot be edited. Run Backfill tx-id first.'], 422);
+        }
+
+        if (! preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $txId)) {
+            return response()->json(['ok' => false, 'stderr' => 'Invalid tx-id format.'], 422);
+        }
+
+        $validated = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'postings' => ['required', 'array', 'min:2'],
+            'postings.*.account' => ['required', 'string', 'regex:'.AccountSanitiser::FULL_NAME_PATTERN],
+            'postings.*.amount' => ['required', 'numeric'],
+        ]);
+
+        $result = $this->journals->updateTransaction($journal, $txId, $validated);
+
+        if (! $result['ok']) {
+            return response()->json($result, 422);
+        }
+
+        return response()->json($result);
     }
 
     public function deleteTransaction(Request $request, JournalFile $journal, string $txId): JsonResponse
