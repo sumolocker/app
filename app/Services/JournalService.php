@@ -71,7 +71,7 @@ class JournalService
      */
     private function withJournalLock(JournalFile $journalFile, callable $callback): mixed
     {
-        $lockPath = storage_path('app/locks/'.$journalFile->id.'.lock');
+        $lockPath = config('app.lock_path', storage_path('app/locks')).'/'.$journalFile->id.'.lock';
 
         $lockHandle = fopen($lockPath, 'c');
         if ($lockHandle === false) {
@@ -160,7 +160,7 @@ class JournalService
             return [];
         });
 
-        $lockPath = storage_path('app/locks/'.$journalFile->id.'.lock');
+        $lockPath = config('app.lock_path', storage_path('app/locks')).'/'.$journalFile->id.'.lock';
         if (file_exists($lockPath)) {
             @unlink($lockPath);
         }

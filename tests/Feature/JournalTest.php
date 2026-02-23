@@ -51,15 +51,6 @@ class JournalTest extends TestCase
         Storage::put($encryptedPath, Crypt::encryptString($this->validContent));
     }
 
-    protected function tearDown(): void
-    {
-        if (isset($this->journal) && Storage::exists($this->journal->encrypted_path)) {
-            Storage::delete($this->journal->encrypted_path);
-        }
-
-        parent::tearDown();
-    }
-
     // ── Download endpoint ────────────────────────────────────────────
 
     public function test_download_returns_200_with_attachment(): void
