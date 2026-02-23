@@ -17,7 +17,7 @@ SumoLocker invokes [hledger](https://hledger.org) as a **separate CLI process** 
 
 If you distribute a Docker image or other package that **includes the hledger binary**, you must comply with the GPL-3.0:
 
-1. **Provide source access.** Include a copy of or a written offer for the hledger source code corresponding to the included binary. The simplest approach is to document the upstream version and repository URL (e.g. `https://github.com/simonmichael/hledger`, tag `1.50.3`).
+1. **Provide corresponding source.** You must make the complete corresponding source code for the included hledger binary available, either by including it directly or by clearly referencing the exact upstream version and tag from which the binary was built (e.g. https://github.com/simonmichael/hledger, tag 1.50.3). SumoLocker does not link against hledger libraries and does not form a combined work under the GPL.
 
 2. **Include the GPL license text.** The file [LICENSES/GPL-3.0-or-later.txt](LICENSES/GPL-3.0-or-later.txt) satisfies this requirement.
 
