@@ -207,9 +207,25 @@ class JournalController extends Controller
         $from = $this->validateDateParam($rawFrom);
         $to = $this->validateDateParam($rawTo);
         $q = is_string($request->query('q')) ? substr($request->query('q'), 0, 100) : null;
+        $rawAccountType = strtolower((string) $request->query('account_type', 'all'));
+        $allowedAccountTypes = ['all', 'assets', 'liabilities', 'equity', 'income', 'expenses'];
+        $accountType = in_array($rawAccountType, $allowedAccountTypes, true) ? $rawAccountType : 'all';
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = max(1, min(100, (int) $request->query('per_page', 25)));
+        $paginationQuery = collect($request->query())->except('page')->all();
         $dateWarning = (($rawFrom && ! $from) || ($rawTo && ! $to)) ? 'Invalid date ignored.' : null;
 
-        $result = $this->journals->listTransactions($journal, $from, $to, $q);
+        $result = $this->journals->listTransactions(
+            $journal,
+            $from,
+            $to,
+            $q,
+            $accountType,
+            $page,
+            $perPage,
+            $request->url(),
+            $paginationQuery,
+        );
         $accountsResult = $this->journals->getAccounts($journal);
         $balanceResult = $this->journals->getBalances($journal);
         $commodity = $this->extractCommodityFromBalances($balanceResult['balances']);
@@ -224,6 +240,7 @@ class JournalController extends Controller
             'from' => $from,
             'to' => $to,
             'q' => $q,
+            'accountType' => $accountType,
             'dateWarning' => $dateWarning,
         ]);
     }

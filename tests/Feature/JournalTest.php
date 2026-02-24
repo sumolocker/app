@@ -988,6 +988,53 @@ class JournalTest extends TestCase
         return null;
     }
 
+    private function buildTransactionJournal(int $count): string
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount liabilities\naccount equity\naccount income\naccount expenses\n"
+            ."account assets:bank\naccount expenses:rent\n\n";
+
+        for ($i = 1; $i <= $count; $i++) {
+            $date = sprintf('2026-02-%02d', (($i - 1) % 28) + 1);
+            $amount = 100 + $i;
+            $content .= $date.' Txn '.$i."\n"
+                .'  expenses:rent  '.number_format((float) $amount, 2, '.', '')." GBP\n"
+                .'  assets:bank  -'.number_format((float) $amount, 2, '.', '')." GBP\n\n";
+        }
+
+        return $content;
+    }
+
+    private function buildMixedAccountTypeTransactionJournal(int $count): string
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets\naccount liabilities\naccount equity\naccount income\naccount expenses\n"
+            ."account assets:bank\naccount liabilities:credit\naccount expenses:rent\n\n";
+
+        for ($i = 1; $i <= $count; $i++) {
+            $date = sprintf('2026-02-%02d', (($i - 1) % 28) + 1);
+            $amount = 100 + $i;
+            $targetAccount = $i % 2 === 0 ? 'liabilities:credit' : 'expenses:rent';
+            $content .= $date.' Txn '.$i."\n"
+                ."  {$targetAccount}  ".number_format((float) $amount, 2, '.', '')." GBP\n"
+                .'  assets:bank  -'.number_format((float) $amount, 2, '.', '')." GBP\n\n";
+        }
+
+        return $content;
+    }
+
+    private function stableTransactionRowKey(array $transaction): string
+    {
+        $firstPosting = $transaction['postings'][0] ?? [];
+        $firstAmount = $firstPosting['amount'] ?? '';
+
+        return implode('|', [
+            (string) ($transaction['date'] ?? ''),
+            (string) ($transaction['description'] ?? ''),
+            (string) $firstAmount,
+        ]);
+    }
+
     public function test_append_transaction_success(): void
     {
         $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
@@ -1294,6 +1341,10 @@ class JournalTest extends TestCase
         $this->assertEquals('Ledger/Transactions', $page['component']);
         $this->assertArrayHasKey('transactions', $page['props']);
         $this->assertIsArray($page['props']['transactions']);
+        $this->assertArrayHasKey('data', $page['props']['transactions']);
+        $this->assertArrayHasKey('links', $page['props']['transactions']);
+        $meta = $page['props']['transactions']['meta'] ?? $page['props']['transactions'];
+        $this->assertEquals(25, $meta['per_page']);
     }
 
     public function test_transactions_forbidden_for_other_user(): void
@@ -1323,7 +1374,7 @@ class JournalTest extends TestCase
         $response->assertOk();
 
         $props = $response->original->getData()['page']['props'];
-        $txns = $props['transactions'];
+        $txns = $props['transactions']['data'];
 
         $this->assertCount(1, $txns);
         $this->assertEquals('2026-01-01', $txns[0]['date']);
@@ -1359,12 +1410,123 @@ class JournalTest extends TestCase
         $listResponse->assertOk();
 
         $props = $listResponse->original->getData()['page']['props'];
-        $txIds = array_column($props['transactions'], 'txId');
+        $txIds = array_column($props['transactions']['data'], 'txId');
 
         $this->assertContains($txId, $txIds);
 
-        $txn = collect($props['transactions'])->firstWhere('txId', $txId);
+        $txn = collect($props['transactions']['data'])->firstWhere('txId', $txId);
         $this->assertFalse($txn['synthetic']);
+    }
+
+    public function test_transactions_paginate_to_25_items(): void
+    {
+        $this->saveJournalContent($this->buildTransactionJournal(35));
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal));
+
+        $response->assertOk();
+        $props = $response->original->getData()['page']['props'];
+        $transactions = $props['transactions'];
+        $meta = $transactions['meta'] ?? $transactions;
+
+        $this->assertCount(25, $transactions['data']);
+        $this->assertEquals(35, $meta['total']);
+        $this->assertEquals(2, $meta['last_page']);
+    }
+
+    public function test_transactions_page_2_returns_different_rows_via_stable_keys(): void
+    {
+        $this->saveJournalContent($this->buildTransactionJournal(35));
+
+        $page1Response = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal).'?page=1');
+        $page1Response->assertOk();
+
+        $page2Response = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal).'?page=2');
+        $page2Response->assertOk();
+
+        $page1Txns = $page1Response->original->getData()['page']['props']['transactions']['data'];
+        $page2Txns = $page2Response->original->getData()['page']['props']['transactions']['data'];
+
+        $page1Keys = array_map(fn (array $txn) => $this->stableTransactionRowKey($txn), $page1Txns);
+        $page2Keys = array_map(fn (array $txn) => $this->stableTransactionRowKey($txn), $page2Txns);
+
+        $this->assertNotEmpty($page1Keys);
+        $this->assertNotEmpty($page2Keys);
+        $this->assertEmpty(array_intersect($page1Keys, $page2Keys));
+    }
+
+    public function test_transactions_pagination_links_preserve_filters(): void
+    {
+        $this->saveJournalContent($this->buildTransactionJournal(35));
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal).'?from=2026-02-01&to=2026-02-28&q=Txn&per_page=10');
+        $response->assertOk();
+
+        $links = $response->original->getData()['page']['props']['transactions']['links'];
+        $pageTwoUrl = null;
+
+        foreach ($links as $link) {
+            if (str_contains((string) ($link['url'] ?? ''), 'page=2')) {
+                $pageTwoUrl = $link['url'];
+                break;
+            }
+        }
+
+        $this->assertNotNull($pageTwoUrl);
+        $this->assertStringContainsString('from=2026-02-01', $pageTwoUrl);
+        $this->assertStringContainsString('to=2026-02-28', $pageTwoUrl);
+        $this->assertStringContainsString('q=Txn', $pageTwoUrl);
+        $this->assertStringContainsString('per_page=10', $pageTwoUrl);
+    }
+
+    public function test_transactions_account_type_filter_is_server_side_and_paginated(): void
+    {
+        $this->saveJournalContent($this->buildMixedAccountTypeTransactionJournal(40));
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal).'?account_type=liabilities');
+        $response->assertOk();
+
+        $props = $response->original->getData()['page']['props'];
+        $transactions = $props['transactions'];
+        $meta = $transactions['meta'] ?? $transactions;
+
+        $this->assertEquals('liabilities', $props['accountType']);
+        $this->assertEquals(20, $meta['total']);
+        $this->assertCount(20, $transactions['data']);
+
+        foreach ($transactions['data'] as $transaction) {
+            $hasLiabilityPosting = collect($transaction['postings'])->contains(
+                fn (array $posting) => str_starts_with(strtolower($posting['account']), 'liabilities:')
+            );
+            $this->assertTrue($hasLiabilityPosting);
+        }
+    }
+
+    public function test_transactions_account_type_persists_in_pagination_links(): void
+    {
+        $this->saveJournalContent($this->buildMixedAccountTypeTransactionJournal(80));
+
+        $response = $this->actingAs($this->user)
+            ->get(route('journals.transactions', $this->journal).'?account_type=liabilities&per_page=10');
+        $response->assertOk();
+
+        $links = $response->original->getData()['page']['props']['transactions']['links'];
+        $pageTwoUrl = null;
+        foreach ($links as $link) {
+            if (str_contains((string) ($link['url'] ?? ''), 'page=2')) {
+                $pageTwoUrl = $link['url'];
+                break;
+            }
+        }
+
+        $this->assertNotNull($pageTwoUrl);
+        $this->assertStringContainsString('account_type=liabilities', $pageTwoUrl);
+        $this->assertStringContainsString('per_page=10', $pageTwoUrl);
     }
 
     // ── Backfill tx-id ──────────────────────────────────────────────

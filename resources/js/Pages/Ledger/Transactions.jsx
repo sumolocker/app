@@ -1,5 +1,5 @@
-import { Head, router } from "@inertiajs/react";
-import { useMemo, useState } from "react";
+import { Head, Link, router } from "@inertiajs/react";
+import { useEffect, useState } from "react";
 import JournalPageHeader from "@/Components/JournalPageHeader";
 import Modal from "@/Components/Modal";
 import NewTransactionModal from "@/Components/NewTransactionModal";
@@ -7,11 +7,18 @@ import EditTransactionModal from "@/Components/EditTransactionModal";
 import WarningPill from "@/Components/WarningPill";
 import useDateInputGuard from "@/Hooks/useDateInputGuard";
 
-const ACCOUNT_TYPES = ["All", "Assets", "Liabilities", "Equity", "Income", "Expenses"];
+const ACCOUNT_TYPES = [
+    { label: "All", value: "all" },
+    { label: "Assets", value: "assets" },
+    { label: "Liabilities", value: "liabilities" },
+    { label: "Equity", value: "equity" },
+    { label: "Income", value: "income" },
+    { label: "Expenses", value: "expenses" },
+];
 
 export default function Transactions({
     journalFile,
-    transactions = [],
+    transactions = {},
     ok,
     stderr,
     accounts = [],
@@ -19,25 +26,25 @@ export default function Transactions({
     from,
     to,
     q,
+    accountType: appliedAccountType = "all",
     dateWarning,
 }) {
     const [showTxModal, setShowTxModal] = useState(false);
     const [search, setSearch] = useState(q ?? "");
-    const [accountType, setAccountType] = useState("All");
+    const [accountType, setAccountType] = useState(appliedAccountType ?? "all");
     const [editing, setEditing] = useState(null);
     const [deleting, setDeleting] = useState(null);
     const [deleteError, setDeleteError] = useState(null);
     const [deleteLoading, setDeleteLoading] = useState(false);
 
-    const filteredTransactions = useMemo(() => {
-        if (accountType === "All") return transactions;
-        const prefix = accountType.toLowerCase();
-        return transactions.filter((txn) =>
-            txn.postings.some((p) =>
-                p.account.toLowerCase().split(":")[0] === prefix,
-            ),
-        );
-    }, [transactions, accountType]);
+    // TODO: Remove fallback once all environments return paginator-shaped transactions.
+    const transactionsList = transactions?.data ?? [];
+    const paginationLinks = transactions?.links ?? [];
+    const paginationMeta = transactions?.meta ?? transactions ?? {};
+
+    useEffect(() => {
+        setAccountType(appliedAccountType ?? "all");
+    }, [appliedAccountType]);
 
     const fromGuard = useDateInputGuard(from ?? "");
     const toGuard = useDateInputGuard(to ?? "");
@@ -53,6 +60,9 @@ export default function Transactions({
         if (fromGuard.value) params.from = fromGuard.value;
         if (toGuard.value) params.to = toGuard.value;
         if (search.trim()) params.q = search.trim();
+        if (accountType !== "all") params.account_type = accountType;
+        if (paginationMeta?.per_page) params.per_page = paginationMeta.per_page;
+        params.page = 1;
         router.get(
             route("journals.transactions", journalFile.id),
             params,
@@ -64,8 +74,10 @@ export default function Transactions({
         fromGuard.reset();
         toGuard.reset();
         setSearch("");
-        setAccountType("All");
-        router.get(route("journals.transactions", journalFile.id), {}, {
+        setAccountType("all");
+        const params = {};
+        if (paginationMeta?.per_page) params.per_page = paginationMeta.per_page;
+        router.get(route("journals.transactions", journalFile.id), params, {
             preserveState: true,
         });
     }
@@ -94,7 +106,20 @@ export default function Transactions({
         }
     }
 
-    const hasFilters = from || to || q;
+    const hasFilters = from || to || q || accountType !== "all";
+    const total = paginationMeta?.total ?? transactionsList.length;
+    const summaryText = accountType === "all"
+        ? `Showing ${paginationMeta?.from ?? 0}-${paginationMeta?.to ?? 0} of ${total}`
+        : `Showing ${transactionsList.length} on this page (filtered) • Total ${total}`;
+
+    function linkLabel(label = "") {
+        return label
+            .replace(/<[^>]*>/g, "")
+            .replace(/&laquo;/g, "«")
+            .replace(/&raquo;/g, "»")
+            .replace(/&amp;/g, "&")
+            .trim();
+    }
 
     return (
         <>
@@ -163,7 +188,7 @@ export default function Transactions({
                                 className="w-36 rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
                             >
                                 {ACCOUNT_TYPES.map((t) => (
-                                    <option key={t} value={t}>{t}</option>
+                                    <option key={t.value} value={t.value}>{t.label}</option>
                                 ))}
                             </select>
                             <button
@@ -193,7 +218,7 @@ export default function Transactions({
                         </div>
                     </div>
 
-                    {filteredTransactions.length === 0 ? (
+                    {transactionsList.length === 0 ? (
                         <p className="py-12 text-center text-sm text-gray-400 dark:text-gray-500">
                             No transactions found.
                         </p>
@@ -209,8 +234,8 @@ export default function Transactions({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                                    {filteredTransactions.map((txn) => (
-                                        <tr key={txn.txId} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                                    {transactionsList.map((txn, index) => (
+                                        <tr key={txn.txId ?? `${txn.date}-${txn.description}-${index}`} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                                             <td className="whitespace-nowrap px-4 py-2 tabular-nums text-gray-900 dark:text-gray-100">
                                                 {txn.date}
                                             </td>
@@ -252,6 +277,43 @@ export default function Transactions({
                                     ))}
                                 </tbody>
                             </table>
+                        </div>
+                    )}
+
+                    {transactionsList.length > 0 && (
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                            <p className="text-xs text-gray-500 dark:text-gray-400">{summaryText}</p>
+                            <div className="flex flex-wrap items-center gap-1">
+                                {paginationLinks.map((link, index) => {
+                                    const baseClass = "rounded border px-2.5 py-1 text-xs";
+                                    if (link.url === null) {
+                                        return (
+                                            <span
+                                                key={`page-link-${index}`}
+                                                className={`${baseClass} cursor-not-allowed border-gray-200 text-gray-400 dark:border-gray-700 dark:text-gray-500`}
+                                            >
+                                                {linkLabel(link.label)}
+                                            </span>
+                                        );
+                                    }
+
+                                    return (
+                                        <Link
+                                            key={`page-link-${index}`}
+                                            href={link.url}
+                                            preserveScroll
+                                            preserveState
+                                            className={
+                                                link.active
+                                                    ? `${baseClass} border-indigo-600 bg-indigo-600 text-white`
+                                                    : `${baseClass} border-gray-300 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800`
+                                            }
+                                        >
+                                            {linkLabel(link.label)}
+                                        </Link>
+                                    );
+                                })}
+                            </div>
                         </div>
                     )}
                 </div>

@@ -6,6 +6,7 @@ use App\Models\JournalFile;
 use App\Support\JournalDefaults;
 use App\Support\JournalTextTransformer;
 use Carbon\Carbon;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -13,6 +14,8 @@ use RuntimeException;
 
 class JournalService
 {
+    private const TRANSACTIONS_PER_PAGE = 25;
+
     public function __construct(private readonly HledgerService $hledger) {}
 
     /**
@@ -412,8 +415,17 @@ class JournalService
      *
      * @return array{ok: bool, transactions: list<array>, stderr: string}
      */
-    public function listTransactions(JournalFile $journalFile, ?string $from = null, ?string $to = null, ?string $q = null): array
-    {
+    public function listTransactions(
+        JournalFile $journalFile,
+        ?string $from = null,
+        ?string $to = null,
+        ?string $q = null,
+        string $accountType = 'all',
+        int $page = 1,
+        int $perPage = self::TRANSACTIONS_PER_PAGE,
+        ?string $path = null,
+        array $query = [],
+    ): array {
         $this->assertPathSafe($journalFile->encrypted_path);
 
         $begin = $from;
@@ -428,7 +440,119 @@ class JournalService
             return $this->hledger->getTransactions($tmpPath, $begin, $end, $q);
         });
 
-        return $result ?? ['ok' => true, 'transactions' => [], 'stderr' => ''];
+        $page = max(1, $page);
+        $perPage = max(1, $perPage);
+        $base = $result ?? ['ok' => true, 'transactions' => [], 'stderr' => ''];
+        $transactions = is_array($base['transactions'] ?? null) ? array_values($base['transactions']) : [];
+        $transactions = $this->filterTransactionsByAccountType($transactions, $accountType);
+
+        $decorated = [];
+        foreach ($transactions as $index => $transaction) {
+            if (! is_array($transaction)) {
+                continue;
+            }
+            $decorated[] = [
+                'transaction' => $transaction,
+                'date' => (string) ($transaction['date'] ?? ''),
+                'stableKey' => $this->stableTransactionFingerprint($transaction),
+                'index' => $index,
+            ];
+        }
+
+        usort($decorated, function (array $a, array $b): int {
+            $dateCompare = strcmp($b['date'], $a['date']);
+            if ($dateCompare !== 0) {
+                return $dateCompare;
+            }
+
+            $keyCompare = strcmp($a['stableKey'], $b['stableKey']);
+            if ($keyCompare !== 0) {
+                return $keyCompare;
+            }
+
+            return $a['index'] <=> $b['index'];
+        });
+
+        $sortedTransactions = array_map(fn (array $row) => $row['transaction'], $decorated);
+        $total = count($sortedTransactions);
+        $offset = ($page - 1) * $perPage;
+        $items = array_slice($sortedTransactions, $offset, $perPage);
+
+        $paginator = new LengthAwarePaginator($items, $total, $perPage, $page);
+        if ($path !== null && $path !== '') {
+            $paginator->withPath($path);
+        }
+        $paginator->appends($query);
+
+        return [
+            'ok' => $base['ok'] ?? true,
+            'transactions' => $paginator,
+            'stderr' => $base['stderr'] ?? '',
+        ];
+    }
+
+    private function filterTransactionsByAccountType(array $transactions, string $accountType): array
+    {
+        if ($accountType === 'all') {
+            return $transactions;
+        }
+
+        return array_values(array_filter($transactions, function ($transaction) use ($accountType): bool {
+            if (! is_array($transaction)) {
+                return false;
+            }
+
+            foreach (($transaction['postings'] ?? []) as $posting) {
+                if (! is_array($posting)) {
+                    continue;
+                }
+
+                $account = strtolower(trim((string) ($posting['account'] ?? '')));
+                $prefix = explode(':', $account)[0] ?? '';
+                if ($prefix === $accountType) {
+                    return true;
+                }
+            }
+
+            return false;
+        }));
+    }
+
+    private function stableTransactionFingerprint(array $transaction): string
+    {
+        $postings = [];
+        foreach (($transaction['postings'] ?? []) as $posting) {
+            if (! is_array($posting)) {
+                continue;
+            }
+
+            $amountValue = $posting['amountValue'] ?? null;
+            $amount = is_numeric($amountValue)
+                ? number_format((float) $amountValue, 8, '.', '')
+                : trim((string) ($posting['amount'] ?? ''));
+
+            $postings[] = [
+                'account' => strtolower(trim((string) ($posting['account'] ?? ''))),
+                'amount' => $amount,
+            ];
+        }
+
+        usort($postings, function (array $a, array $b): int {
+            $accountCompare = strcmp($a['account'], $b['account']);
+            if ($accountCompare !== 0) {
+                return $accountCompare;
+            }
+
+            return strcmp($a['amount'], $b['amount']);
+        });
+
+        $payload = implode('|', [
+            trim((string) ($transaction['date'] ?? '')),
+            trim((string) ($transaction['description'] ?? '')),
+            json_encode($postings, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ]);
+
+        return sha1($payload);
     }
 
     /**
