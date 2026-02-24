@@ -1659,6 +1659,111 @@ class JournalTest extends TestCase
         $second->assertJson(['ok' => true, 'changedCount' => 0]);
     }
 
+    // ── Normalise accounts ──────────────────────────────────────────
+
+    public function test_normalise_accounts_rewrites_directives_and_postings(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account Assets:Cash_Main\n"
+            ."account Expenses:Home Repairs\n\n"
+            ."2026-01-01 Test\n"
+            ."  Assets:Cash_Main  -100.00 GBP\n"
+            ."  Expenses:Home Repairs  100.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->post(route('journals.normaliseAccounts', $this->journal));
+
+        $response->assertRedirect(route('journals.show', $this->journal));
+        $response->assertSessionHas('success');
+        $response->assertSessionHas('normaliseSummary');
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+        $this->assertStringContainsString('account assets:cash-main', $plain);
+        $this->assertStringContainsString('account expenses:home-repairs', $plain);
+        $this->assertStringContainsString('assets:cash-main  -100.00 GBP', $plain);
+        $this->assertStringContainsString('expenses:home-repairs  100.00 GBP', $plain);
+    }
+
+    public function test_normalise_accounts_reports_collisions_and_skips_colliding_directives(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account assets:cash-main\n"
+            ."account Assets:Cash_Main\n\n"
+            ."2026-01-01 Test\n"
+            ."  Assets:Cash_Main  100.00 GBP\n"
+            ."  equity:opening-balances  -100.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->post(route('journals.normaliseAccounts', $this->journal));
+
+        $response->assertRedirect(route('journals.show', $this->journal));
+        $summary = session('normaliseSummary');
+        $this->assertIsArray($summary);
+        $this->assertNotEmpty($summary['collisions'] ?? []);
+        $this->assertNotEmpty($summary['skipped'] ?? []);
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+        $this->assertStringContainsString("account assets:cash-main\naccount Assets:Cash_Main", $plain);
+        $this->assertStringContainsString('assets:cash-main  100.00 GBP', $plain);
+    }
+
+    public function test_normalise_accounts_is_idempotent(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account Assets:Cash_Main\n\n"
+            ."2026-01-01 Test\n"
+            ."  Assets:Cash_Main  50.00 GBP\n"
+            ."  equity:opening-balances  -50.00 GBP\n";
+
+        $this->saveJournalContent($content);
+
+        $first = $this->actingAs($this->user)
+            ->post(route('journals.normaliseAccounts', $this->journal));
+        $first->assertRedirect(route('journals.show', $this->journal));
+
+        $second = $this->actingAs($this->user)
+            ->post(route('journals.normaliseAccounts', $this->journal));
+        $second->assertRedirect(route('journals.show', $this->journal));
+
+        $summary = session('normaliseSummary');
+        $this->assertIsArray($summary);
+        $this->assertFalse($summary['changed']);
+        $this->assertEquals(0, $summary['replacements']);
+    }
+
+    public function test_normalise_accounts_forbidden_for_other_user(): void
+    {
+        $response = $this->actingAs($this->otherUser)
+            ->post(route('journals.normaliseAccounts', $this->journal));
+
+        $response->assertForbidden();
+    }
+
+    public function test_normalise_accounts_rewrites_posting_lines_without_amount_tail(): void
+    {
+        $content = "; Test\ncommodity GBP\nD 1,000.00 GBP\n\n"
+            ."account Assets:Cash_Main\n"
+            ."account Expenses:Home Repairs\n\n"
+            ."2026-01-01 Test\n"
+            ."  Assets:Cash_Main  -100.00 GBP\n"
+            ."  Expenses:Home Repairs\n";
+
+        $this->saveJournalContent($content);
+
+        $response = $this->actingAs($this->user)
+            ->post(route('journals.normaliseAccounts', $this->journal));
+
+        $response->assertRedirect(route('journals.show', $this->journal));
+
+        $plain = Crypt::decryptString(Storage::get($this->journal->fresh()->encrypted_path));
+        $this->assertStringContainsString('assets:cash-main  -100.00 GBP', $plain);
+        $this->assertStringContainsString("  expenses:home-repairs\n", $plain);
+    }
+
     // ── Delete transaction ──────────────────────────────────────────
 
     public function test_delete_transaction_removes_block_by_txid(): void

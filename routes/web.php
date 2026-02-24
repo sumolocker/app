@@ -41,6 +41,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('journals.tools.backfillTxId');
     Route::post('journals/{journal}/tools/backfill-txid', [JournalController::class, 'backfillTxIdApply'])
         ->name('journals.tools.backfillTxId.apply');
+    Route::post('journals/{journal}/normalise-accounts', [JournalController::class, 'normaliseAccounts'])
+        ->name('journals.normaliseAccounts');
 
     Route::get('journals/{journal}/download', [JournalController::class, 'download'])
         ->name('journals.download');
@@ -56,4 +58,4 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-require __DIR__ . '/auth.php';
+require __DIR__.'/auth.php';

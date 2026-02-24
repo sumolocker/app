@@ -307,6 +307,34 @@ class JournalController extends Controller
         return response()->json($this->journals->applyBackfillTxId($journal));
     }
 
+    public function normaliseAccounts(Request $request, JournalFile $journal): RedirectResponse
+    {
+        $this->authorize('update', $journal);
+
+        $result = $this->journals->normaliseJournalAccounts($journal);
+        $summary = $result['summary'] ?? [];
+
+        if (! ($result['ok'] ?? false)) {
+            return redirect()
+                ->route('journals.show', $journal)
+                ->with('error', $result['stderr'] ?? 'Normalize failed.')
+                ->with('normaliseSummary', $summary);
+        }
+
+        $changed = $summary['replacements'] ?? 0;
+        $collisions = is_array($summary['collisions'] ?? null) ? count($summary['collisions']) : 0;
+        $skipped = is_array($summary['skipped'] ?? null) ? count($summary['skipped']) : 0;
+
+        $message = $changed > 0
+            ? "Normalise complete: {$changed} replacement(s), {$collisions} collision group(s), {$skipped} skipped line(s)."
+            : "Normalise complete: no changes needed ({$collisions} collision group(s), {$skipped} skipped line(s)).";
+
+        return redirect()
+            ->route('journals.show', $journal)
+            ->with('success', $message)
+            ->with('normaliseSummary', $summary);
+    }
+
     public function accounts(JournalFile $journal): Response
     {
         $this->authorize('view', $journal);

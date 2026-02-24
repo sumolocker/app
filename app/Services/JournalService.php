@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\JournalFile;
 use App\Support\JournalDefaults;
+use App\Support\JournalNormaliser;
 use App\Support\JournalTextTransformer;
 use Carbon\Carbon;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -822,6 +823,58 @@ class JournalService
                 'ok' => true,
                 'changedCount' => $patch['changed'],
                 'skipped' => $patch['skipped'],
+                'contentHash' => $writeResult['contentHash'] ?? null,
+            ];
+        });
+    }
+
+    /**
+     * Canonicalize account names in directives and posting account tokens.
+     *
+     * @return array{ok: bool, summary: array, contentHash?: string, stderr?: string}
+     */
+    public function normaliseJournalAccounts(JournalFile $journalFile): array
+    {
+        $this->assertPathSafe($journalFile->encrypted_path);
+
+        return $this->withJournalLock($journalFile, function () use ($journalFile) {
+            $plainText = $this->read($journalFile);
+
+            if ($plainText === '') {
+                return [
+                    'ok' => true,
+                    'summary' => [
+                        'changed' => false,
+                        'replacements' => 0,
+                        'directivesChanged' => 0,
+                        'postingsChanged' => 0,
+                        'renames' => [],
+                        'collisions' => [],
+                        'skipped' => [],
+                    ],
+                    'contentHash' => $journalFile->content_hash,
+                ];
+            }
+
+            $normalised = JournalNormaliser::normalise($plainText);
+            $summary = $normalised['summary'];
+
+            if (! ($summary['changed'] ?? false)) {
+                return [
+                    'ok' => true,
+                    'summary' => $summary,
+                    'contentHash' => $journalFile->content_hash,
+                ];
+            }
+
+            $writeResult = $this->commitWrite($journalFile, $normalised['text']);
+            if (! $writeResult['ok']) {
+                return ['ok' => false, 'summary' => $summary, 'stderr' => $writeResult['stderr'] ?? 'Normalize failed.'];
+            }
+
+            return [
+                'ok' => true,
+                'summary' => $summary,
                 'contentHash' => $writeResult['contentHash'] ?? null,
             ];
         });

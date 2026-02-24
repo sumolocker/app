@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.0.0-rc.2 -- 2026-02-24
+
+Second release candidate focused on transaction UX hardening and journal maintenance tooling.
+
+### Added
+
+- **Normalise Accounts tool.** New Editor `Tools` action rewrites account directives and posting account names to canonical lowercase-dash format.
+- **Normalization summary UX.** After normalize, editor shows success/error flash and expandable summary with replacements, collisions, renames, and skipped lines.
+- **Conservative collision handling.** Directive collisions are reported and skipped (non-destructive) while safe posting rewrites continue.
+- **Server-side transaction pagination.** Transactions list now paginates with stable ordering and persistent query-string filters.
+- **Account-type transaction filtering.** Account type filter is now applied server-side before pagination for accurate totals and link behavior.
+
+### Fixed
+
+- **Normalize posting coverage.** Posting normalization now handles additional posting-line formats (including lines without an amount tail) instead of only the first matching line.
+- **Flash state updates in editor.** Normalize success/failure and summary now reliably appear after Inertia redirect.
+
+### Testing
+
+- Added feature tests for normalize rewrites, collision reporting, idempotency, auth checks, and posting lines without amount tails.
+- Existing pagination and account-type transaction tests remain green.
+
 ## v1.0.0-rc.1 -- 2026-02-19
 
 First release candidate. All core bookkeeping functionality is implemented, tested, and security-audited.

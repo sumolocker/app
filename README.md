@@ -15,6 +15,8 @@ SumoLocker gives you a web UI for managing hledger journals with encryption at r
 - Import/export journal files (with `include` directive blocking)
 - Account management: add new accounts, rename account leaf segments across the journal
 - Backfill tool to add `tx-id` comment lines to legacy transactions
+- Normalise Accounts tool to canonicalize account names with non-destructive collision reporting
+- Server-side transaction pagination and account-type filtering
 - Optimistic concurrency: second-tab edits trigger a visible "changed elsewhere" banner, never silent overwrites
 - Standard email/password authentication via Laravel Breeze
 
