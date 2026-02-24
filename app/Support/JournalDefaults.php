@@ -15,13 +15,16 @@ class JournalDefaults
             commodity GBP
             D 1,000.00 GBP
 
-            ; Accounts
-            account assets
-            account liabilities
-            account equity
-            account income
-            account expenses
+            ; Force this root-based Account Schema for consistency.
+            account assets       ; type: A
+            account liabilities  ; type: L
+            account equity       ; type: E
+            account income       ; type: R
+            account expenses     ; type: X
 
+            ; SumoLockers is strict with account names.
+            ; Lowercase letters, numbers, and hyphens only. No other characters.
+            ; Example: assets:bank-account
             JOURNAL;
     }
 }
