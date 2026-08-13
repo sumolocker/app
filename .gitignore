@@ -68,3 +68,6 @@ boost.json
 CLAUDE.md
 AGENTS.md
 junie/
+
+# direnv cache
+/.direnv
