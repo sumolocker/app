@@ -30,7 +30,7 @@ Thumbs.db
 /node_modules
 /vendor
 
-# Vite build artifacts
+# Vite build artifacts (rsync/build on deploy — not in git)
 /public/build
 /public/hot
 /public/storage
@@ -42,19 +42,16 @@ Thumbs.db
 /bootstrap/cache/
 /storage/pail
 
-# --- SumoLocker: user financial data on disk (DO NOT COMMIT) ---
-/storage/app/journals/
-/storage/app/tmp/
+# SumoLocker financial / runtime data (do not commit)
+/storage/app/private/
 /storage/app/locks/
 /storage/app/backups/
 /storage/app/exports/
 
-# SQLite / local databases (metadata only; back up separately, don't commit)
+# SQLite / local databases
 *.sqlite
 *.sqlite3
 /database/*.sqlite
-/database/*.sqlite3
-/database/database.sqlite
 /database/database.sqlite-*
 
 # Homestead
